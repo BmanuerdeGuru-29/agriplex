@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agriplex: Connecting Farms to Futures</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 400px;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 350px;
+            }
+        }
+        .stat-card {
+            background-color: #073B4C;
+            color: white;
+        }
+        .step-circle {
+            background-color: #118AB2;
+            color: white;
+        }
+        .flow-arrow {
+            color: #118AB2;
+        }
+        .advantage-card {
+            border-left: 4px solid #06D6A0;
+        }
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: -2px;
+            top: 0;
+            bottom: 0;
+            width: 4px;
+            background-color: #118AB2;
+        }
+        .timeline-dot {
+            position: absolute;
+            left: -10px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background-color: #FF6B6B;
+            border: 4px solid #f0f9ff;
+        }
+    </style>
+</head>
+<body class="bg-blue-50 leading-relaxed text-gray-800">
+
+    <!-- 
+    Palette: "Energetic & Playful" (#FF6B6B, #FFD166, #06D6A0, #118AB2, #073B4C)
+    Narrative: Introduce Agriplex as the solution to the farmer-consumer disconnect. Showcase its dual benefits for customers and farmers. Dive into the powerful data tools for farmers (analytics, popularity). Explain the technology and user flow. Conclude with its unique advantages and future vision.
+    Visualization Choices:
+    - Problem (Supply Chain): Goal: Compare. Viz: Flow Chart. Method: HTML/CSS (NO SVG/Mermaid). Shows 'Old Way' vs 'Agriplex Way'.
+    - Value Prop: Goal: Organize. Viz: List. Method: HTML/CSS cards. Side-by-side comparison.
+    - Features (Customer/Farmer): Goal: Organize. Viz: List (Grid). Method: HTML/CSS cards + Unicode icons (NO SVG).
+    - Dashboard KPIs: Goal: Inform. Viz: Single Big Number. Method: HTML/CSS stat cards.
+    - Top Products: Goal: Compare. Viz: Ordered Bar Chart. Method: Chart.js/Canvas (NO SVG). Justification: Best for ranking categories.
+    - Sales Trends: Goal: Change. Viz: Line Chart. Method: Chart.js/Canvas (NO SVG). Justification: Standard for time-series data.
+    - Popularity Algorithm: Goal: Organize. Viz: Flow Chart. Method: HTML/CSS blocks (NO SVG/Mermaid). Justification: Clearly shows inputs to a formula.
+    - User Journey: Goal: Organize. Viz: Flow Chart. Method: HTML/CSS stepped process (NO SVG/Mermaid). Justification: Visualizes a linear process.
+    - Tech Stack: Goal: Organize. Viz: List. Method: HTML/CSS styled cards.
+    - Competitive Advantage: Goal: Organize. Viz: List (Grid). Method: HTML/CSS cards + Unicode icons (NO SVG).
+    - Roadmap: Goal: Organize. Viz: Timeline. Method: HTML/CSS vertical list (NO SVG). Justification: Shows future events.
+    - Confirmation: NEITHER Mermaid JS NOR SVG were used.
+    -->
+
+    <header class="bg-white shadow-md sticky top-0 z-50">
+        <nav class="container mx-auto px-6 py-4 flex justify-between items-center">
+            <h1 class="text-3xl font-bold text-[#073B4C]">Agriplex</h1>
+            <div class="hidden md:flex space-x-6">
+                <a href="#problem" class="text-gray-600 hover:text-[#118AB2]">The Problem</a>
+                <a href="#features" class="text-gray-600 hover:text-[#118AB2]">Features</a>
+                <a href="#data" class="text-gray-600 hover:text-[#118AB2]">Data Deep Dive</a>
+                <a href="#how" class="text-gray-600 hover:text-[#118AB2]">How It Works</a>
+                <a href="#future" class="text-gray-600 hover:text-[#118AB2]">Future</a>
+            </div>
+        </nav>
+    </header>
+
+    <main class="container mx-auto px-6 py-12">
+
+        <section id="hero" class="text-center mb-24">
+            <h1 class="text-5xl md:text-6xl font-extrabold text-[#073B4C] mb-6">Connecting Farms to Futures</h1>
+            <p class="text-2xl text-gray-700 max-w-3xl mx-auto">Agriplex is the direct digital bridge between local farmers and you, providing fresh produce, transparent sourcing, and data-driven tools for growers.</p>
+        </section>
+
+        <section id="problem" class="mb-24">
+            <h2 class="text-4xl font-bold text-center text-[#073B4C] mb-4">The Problem: A Broken Chain</h2>
+            <p class="text-lg text-center text-gray-600 max-w-2xl mx-auto mb-12">Long supply chains reduce farmer profits, increase consumer costs, and obscure food origins. Agriplex provides a direct, transparent alternative.</p>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+                <div class="bg-white p-6 rounded-lg shadow-md border-l-4 border-[#FF6B6B]">
+                    <h3 class="text-2xl font-bold text-center mb-6 text-[#FF6B6B]">The Old Way</h3>
+                    <div class="flex flex-col items-center space-y-2 text-lg">
+                        <div class="font-semibold p-3 bg-red-50 rounded-lg w-full text-center">Farmer 🧑‍🌾</div>
+                        <div class="text-3xl font-light text-red-400">↓</div>
+                        <div class="p-3 bg-red-50 rounded-lg w-full text-center">Distributor</div>
+                        <div class="text-3xl font-light text-red-400">↓</div>
+                        <div class="p-3 bg-red-50 rounded-lg w-full text-center">Wholesaler</div>
+                        <div class="text-3xl font-light text-red-400">↓</div>
+                        <div class="p-3 bg-red-50 rounded-lg w-full text-center">Retailer</div>
+                        <div class="text-3xl font-light text-red-400">↓</div>
+                        <div class="font-semibold p-3 bg-red-50 rounded-lg w-full text-center">Customer 🛒</div>
+                    </div>
+                </div>
+                
+                <div class="bg-white p-6 rounded-lg shadow-xl border-l-4 border-[#06D6A0]">
+                    <h3 class="text-2xl font-bold text-center mb-6 text-[#06D6A0]">The Agriplex Way</h3>
+                    <div class="flex flex-col items-center space-y-2 text-lg">
+                        <div class="font-semibold p-3 bg-green-50 rounded-lg w-full text-center">Farmer 🧑‍🌾</div>
+                        <div class="text-3xl font-bold text-green-500">↓ ↑</div>
+                        <div class="font-semibold p-3 bg-green-100 rounded-lg w-full text-center text-xl">Agriplex Platform</div>
+                        <div class="text-3xl font-bold text-green-500">↓ ↑</div>
+                        <div class="font-semibold p-3 bg-green-50 rounded-lg w-full text-center">Customer 🛒</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="value-prop" class="mb-24">
+            <h2 class="text-4xl font-bold text-center text-[#073B4C] mb-12">A Win-Win Platform</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div class="bg-white p-8 rounded-lg shadow-lg">
+                    <h3 class="text-3xl font-bold text-[#118AB2] mb-4">For Farmers 🧑‍🌾</h3>
+                    <ul class="space-y-3 text-lg">
+                        <li class="flex items-start"><span class="text-[#06D6A0] font-bold mr-2">✔</span> Increase sales and secure better margins.</li>
+                        <li class="flex items-start"><span class="text-[#06D6A0] font-bold mr-2">✔</span> Build brand loyalty with direct relationships.</li>
+                        <li class="flex items-start"><span class="text-[#06D6A0] font-bold mr-2">✔</span> Gain valuable market insights via analytics.</li>
+                    </ul>
+                </div>
+                <div class="bg-white p-8 rounded-lg shadow-lg">
+                    <h3 class="text-3xl font-bold text-[#118AB2] mb-4">For Customers 🛒</h3>
+                    <ul class="space-y-3 text-lg">
+                        <li class="flex items-start"><span class="text-[#06D6A0] font-bold mr-2">✔</span> Access fresh, local produce conveniently.</li>
+                        <li class="flex items-start"><span class="text-[#06D6A0] font-bold mr-2">✔</span> Benefit from full product transparency.</li>
+                        <li class="flex items-start"><span class="text-[#06D6A0] font-bold mr-2">✔</span> Enjoy affordable prices by cutting out the middleman.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+        
+        <section id="features" class="mb-24">
+            <h2 class="text-4xl font-bold text-center text-[#073B4C] mb-12">Platform Features</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div class="bg-white p-6 rounded-lg shadow-md">
+                    <span class="text-5xl">🛍️</span>
+                    <h3 class="text-2xl font-bold my-3">Seamless Shopping</h3>
+                    <p>Intuitive browsing and a popularity-based algorithm to find the best products fast.</p>
+                </div>
+                <div class="bg-white p-6 rounded-lg shadow-md">
+                    <span class="text-5xl">❤️</span>
+                    <h3 class="text-2xl font-bold my-3">Interactive Engagement</h3>
+                    <p>Customers can "Like" products, add to a persistent cart, and save favorites.</p>
+                </div>
+                <div class="bg-white p-6 rounded-lg shadow-md">
+                    <span class="text-5xl">💬</span>
+                    <h3 class="text-2xl font-bold my-3">Direct Communication</h3>
+                    <p>Integrated messaging allows customers and farmers to connect directly for inquiries.</p>
+                </div>
+                <div class="bg-white p-6 rounded-lg shadow-md">
+                    <span class="text-5xl">💼</span>
+                    <h3 class="text-2xl font-bold my-3">Inventory Management</h3>
+                    <p>Farmers can easily list, edit, and manage their product inventory and pricing in real-time.</p>
+                </div>
+                <div class="bg-white p-6 rounded-lg shadow-md">
+                    <span class="text-5xl">📊</span>
+                    <h3 class="text-2xl font-bold my-3">Farmer Analytics</h3>
+                    <p>A powerful dashboard to track revenue, sales, customer data, and product performance.</p>
+                </div>
+                <div class="bg-white p-6 rounded-lg shadow-md">
+                    <span class="text-5xl">✍️</span>
+                    <h3 class="text-2xl font-bold my-3">Community Blog</h3>
+                    <p>A space for sharing knowledge, recipes, and news from the farm, building community.</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="data" class="mb-24 bg-gradient-to-b from-white to-blue-100 py-16 px-6 rounded-lg shadow-inner">
+            <h2 class="text-4xl font-bold text-center text-[#073B4C] mb-12">Data Deep Dive: The Farmer's Dashboard</h2>
+            
+            <p class="text-lg text-center text-gray-600 max-w-2xl mx-auto mb-12">Agriplex empowers farmers with a command center to track business health and make data-driven decisions.</p>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-16">
+                <div class="stat-card p-6 rounded-lg shadow-lg text-center">
+                    <div class="text-4xl font-extrabold text-[#06D6A0]">$12,450</div>
+                    <div class="text-lg text-blue-100">Total Revenue</div>
+                </div>
+                <div class="stat-card p-6 rounded-lg shadow-lg text-center">
+                    <div class="text-4xl font-extrabold text-[#06D6A0]">820</div>
+                    <div class="text-lg text-blue-100">Total Sales</div>
+                </div>
+                <div class="stat-card p-6 rounded-lg shadow-lg text-center">
+                    <div class="text-4xl font-extrabold text-[#06D6A0]">145</div>
+                    <div class="text-lg text-blue-100">Total Customers</div>
+                </div>
+                <div class="stat-card p-6 rounded-lg shadow-lg text-center">
+                    <div class="text-4xl font-extrabold text-[#06D6A0]">4.8 ★</div>
+                    <div class="text-lg text-blue-100">Average Rating</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-12 mb-16">
+                <div class="bg-white p-6 rounded-lg shadow-lg">
+                    <h3 class="text-2xl font-bold text-center mb-6 text-[#073B4C]">Top Performing Products by Revenue</h3>
+                    <div class="chart-container">
+                        <canvas id="topProductsChart"></canvas>
+                    </div>
+                    <p class="text-center text-gray-600 mt-4">This chart helps farmers identify their most valuable products, guiding decisions on what to plant or promote more heavily.</p>
+                </div>
+                <div class="bg-white p-6 rounded-lg shadow-lg">
+                    <h3 class="text-2xl font-bold text-center mb-6 text-[#073B4C]">Monthly Sales Trends</h3>
+                    <div class="chart-container">
+                        <canvas id="salesTrendsChart"></canvas>
+                    </div>
+                    <p class="text-center text-gray-600 mt-4">Tracking sales over time allows farmers to understand seasonal demand and assess their business growth month over month.</p>
+                </div>
+            </div>
+
+            <div>
+                <h3 class="text-3xl font-bold text-center mb-6 text-[#073B4C]">The "Popularity Score" Algorithm</h3>
+                <p class="text-lg text-center text-gray-600 max-w-2xl mx-auto mb-8">To drive discovery, we developed a weighted algorithm that automatically promotes the most engaging products. This ensures quality items surface organically.</p>
+                <div class="flex flex-col md:flex-row items-center justify-center space-y-4 md:space-y-0 md:space-x-4 text-center">
+                    <div class="bg-white p-4 rounded-lg shadow-md">
+                        <div class="text-lg font-semibold">Product Views</div>
+                        <div class="text-2xl font-bold text-[#118AB2]">x 1</div>
+                    </div>
+                    <div class="text-4xl font-thin flow-arrow">+</div>
+                    <div class="bg-white p-4 rounded-lg shadow-md">
+                        <div class="text-lg font-semibold">Product Likes</div>
+                        <div class="text-2xl font-bold text-[#118AB2]">x 5</div>
+                    </div>
+                    <div class="text-4xl font-thin flow-arrow">+</div>
+                    <div class="bg-white p-4 rounded-lg shadow-md">
+                        <div class="text-lg font-semibold">Product Clicks</div>
+                        <div class="text-2xl font-bold text-[#118AB2]">x 2</div>
+                    </div>
+                    <div class="text-4xl font-thin flow-arrow">=</div>
+                    <div class="bg-[#06D6A0] p-6 rounded-lg shadow-lg text-white">
+                        <div class="text-2xl font-bold">Popularity Score</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="how" class="mb-24">
+            <h2 class="text-4xl font-bold text-center text-[#073B4C] mb-12">How It Works</h2>
+
+            <div class="mb-16">
+                <h3 class="text-3xl font-bold text-center mb-8 text-[#073B4C]">Customer Journey</h3>
+                <div class="flex flex-col md:flex-row justify-between text-center">
+                    <div class="flex-1 p-4">
+                        <div class="step-circle w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold mx-auto mb-3">1</div>
+                        <h4 class="text-xl font-semibold mb-2">Discover</h4>
+                        <p>Browse categories and "Most Popular Products".</p>
+                    </div>
+                    <div class="flex-1 p-4 border-t-4 md:border-t-0 md:border-l-4 border-dotted border-[#118AB2]">
+                        <div class="step-circle w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold mx-auto mb-3">2</div>
+                        <h4 class="text-xl font-semibold mb-2">Engage</h4>
+                        <p>View details, "Like" products, or message the farmer.</p>
+                    </div>
+                    <div class="flex-1 p-4 border-t-4 md:border-t-0 md:border-l-4 border-dotted border-[#118AB2]">
+                        <div class="step-circle w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold mx-auto mb-3">3</div>
+                        <h4 class="text-xl font-semibold mb-2">Transact</h4>
+                        <p>Add items to the cart and securely check out.</p>
+                    </div>
+                    <div class="flex-1 p-4 border-t-4 md:border-t-0 md:border-l-4 border-dotted border-[#118AB2]">
+                        <div class="step-circle w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold mx-auto mb-3">4</div>
+                        <h4 class="text-xl font-semibold mb-2">Connect</h4>
+                        <p>Coordinate pickup/delivery directly with the farmer.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <h3 class="text-3xl font-bold text-center mb-8 text-[#073B4C]">Technology & Architecture</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <div class="bg-white p-6 rounded-lg shadow-md">
+                        <h4 class="text-2xl font-bold text-[#073B4C] mb-4">Backend 💻</h4>
+                        <ul class="list-disc list-inside space-y-2 text-lg">
+                            <li><span class="font-semibold">PHP:</span> Server-side logic & user authentication.</li>
+                            <li><span class="font-semibold">MySQL:</span> Secure database for users, products, & orders.</li>
+                            <li><span class="font-semibold">Security:</span> Prepared statements to prevent SQL injection.</li>
+                        </ul>
+                    </div>
+                    <div class="bg-white p-6 rounded-lg shadow-md">
+                        <h4 class="text-2xl font-bold text-[#073B4C] mb-4">Frontend 🎨</h4>
+                        <ul class="list-disc list-inside space-y-2 text-lg">
+                            <li><span class="font-semibold">HTML5 & CSS3:</span> Responsive and modern user interface.</li>
+                            <li><span class="font-semibold">JavaScript:</span> Enhanced interactivity and dynamic content.</li>
+                            <li><span class="font-semibold">Tailwind CSS:</span> Utility-first styling for rapid UI development.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="future" class="mb-24">
+            <h2 class="text-4xl font-bold text-center text-[#073B4C] mb-12">Competitive Advantage & Future Roadmap</h2>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-12">
+                <div>
+                    <h3 class="text-3xl font-bold text-center mb-8 text-[#073B4C]">Why Agriplex?</h3>
+                    <div class="space-y-6">
+                        <div class="bg-white p-6 rounded-lg shadow-md advantage-card">
+                            <h4 class="text-xl font-bold mb-2">🎯 Farmer-Centric Tools</h4>
+                            <p>We provide actionable business analytics, not just a simple listing page.</p>
+                        </div>
+                        <div class="bg-white p-6 rounded-lg shadow-md advantage-card">
+                            <h4 class="text-xl font-bold mb-2">🤝 Built-in Community</h4>
+                            <p>Direct messaging and blogs foster real relationships between growers and consumers.</p>
+                        </div>
+                        <div class="bg-white p-6 rounded-lg shadow-md advantage-card">
+                            <h4 class="text-xl font-bold mb-2">📈 Data-Driven Discovery</h4>
+                            <p>Our popularity algorithm ensures quality products surface organically, rewarding good farmers.</p>
+                        </div>
+                        <div class="bg-white p-6 rounded-lg shadow-md advantage-card">
+                            <h4 class="text-xl font-bold mb-2">🔗 Direct Relationship Model</h4>
+                            <p>Cutting out intermediaries means higher margins for farmers and fresher, cheaper food for all.</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div>
+                    <h3 class="text-3xl font-bold text-center mb-8 text-[#073B4C]">Future Roadmap</h3>
+                    <div class="relative pl-8 space-y-10">
+                        <div class="timeline-item relative">
+                            <div class="timeline-dot"></div>
+                            <h4 class="text-xl font-bold mb-1">Mobile Application</h4>
+                            <p class="text-gray-600">Dedicated iOS and Android apps for on-the-go access for farmers and customers.</p>
+                        </div>
+                        <div class="timeline-item relative">
+                            <div class="timeline-dot"></div>
+                            <h4 class="text-xl font-bold mb-1">Advanced Visual Analytics</h4>
+                            <p class="text-gray-600">Integration of predictive trends and more visual charts to enhance the farmer dashboard.</p>
+                        </div>
+                        <div class="timeline-item relative">
+                            <div class="timeline-dot"></div>
+                            <h4 class="text-xl font-bold mb-1">Integrated Payment Gateway</h4>
+                            <p class="text-gray-600">A seamless and secure in-app payment solution for all transactions.</p>
+                        </div>
+                        <div class="timeline-item relative">
+                            <div class="timeline-dot"></div>
+                            <h4 class="text-xl font-bold mb-1">Logistics & Delivery Tracking</h4>
+                            <p class="text-gray-600">A built-in module for delivery scheduling and real-time order tracking.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="bg-[#073B4C] text-blue-200 py-12">
+        <div class="container mx-auto px-6 text-center">
+            <h3 class="text-3xl font-bold text-white mb-4">Join Agriplex Today</h3>
+            <p class="mb-6">Revolutionizing the way we buy and sell fresh food.</p>
+            <p>Website: [www.agriplex.demo] | Email: [honoriad17@gmail.com]</p>
+        </div>
+    </footer>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            
+            const tooltipTitleCallback = function(tooltipItems) {
+                const item = tooltipItems[0];
+                let label = item.chart.data.labels[item.dataIndex];
+                if (Array.isArray(label)) {
+                    return label.join(' ');
+                } else {
+                    return label;
+                }
+            };
+            
+            const chartColors = {
+                blue: '#118AB2',
+                green: '#06D6A0',
+                yellow: '#FFD166',
+                red: '#FF6B6B',
+                darkBlue: '#073B4C',
+                blueTransparent: 'rgba(17, 138, 178, 0.2)',
+                greenTransparent: 'rgba(6, 214, 160, 0.2)'
+            };
+
+            const topProductsCtx = document.getElementById('topProductsChart');
+            if (topProductsCtx) {
+                new Chart(topProductsCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: ['Honeycrisp Apples', 'Heirloom Tomatoes', 'Sourdough Bread', 'Fresh Eggs', 'Baby Carrots'],
+                        datasets: [{
+                            label: 'Revenue ($)',
+                            data: [1850, 1520, 1100, 950, 720],
+                            backgroundColor: [
+                                chartColors.green,
+                                chartColors.blue,
+                                chartColors.yellow,
+                                chartColors.red,
+                                chartColors.darkBlue
+                            ],
+                            borderColor: 'rgba(255, 255, 255, 0)',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: false
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    title: tooltipTitleCallback
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                beginAtZero: true,
+                                grid: {
+                                    display: false
+                                }
+                            },
+                            y: {
+                                grid: {
+                                    display: false
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            const salesTrendsCtx = document.getElementById('salesTrendsChart');
+            if (salesTrendsCtx) {
+                new Chart(salesTrendsCtx, {
+                    type: 'line',
+                    data: {
+                        labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'],
+                        datasets: [{
+                            label: 'Monthly Revenue ($)',
+                            data: [1500, 1800, 2200, 2100, 2800, 3100, 3000, 3400],
+                            fill: true,
+                            backgroundColor: chartColors.blueTransparent,
+                            borderColor: chartColors.blue,
+                            tension: 0.3,
+                            pointBackgroundColor: chartColors.blue,
+                            pointRadius: 5
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: false
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    title: tooltipTitleCallback
+                                }
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: false
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    </script>
+</body>
+</html>
