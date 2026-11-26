@@ -10,7 +10,7 @@
  *
  * Demo accounts (all use the password: Agriplex@123)
  *   admin@agriplex.test        admin
- *   farmer@agriplex.test       farmer (FPO)
+ *   farmer@agriplex.test       farmer (co-operative)
  *   farmer2@agriplex.test      farmer
  *   buyer@agriplex.test        buyer
  *   transporter@agriplex.test  transporter
@@ -59,31 +59,34 @@ echo "Loading demo data...\n";
 $hash = password_hash('Agriplex@123', PASSWORD_DEFAULT);
 
 $users = [
-    ['admin',       'Platform Admin', 'Agriplex',                     'admin@agriplex.test',       '9000000001', 'Pune',     'Maharashtra'],
-    ['farmer',      'Ravi Patil',     'Sahyadri Farmers Producer Co', 'farmer@agriplex.test',      '9000000002', 'Nashik',   'Maharashtra'],
-    ['farmer',      'Lakshmi Reddy',  null,                           'farmer2@agriplex.test',     '9000000003', 'Kolar',    'Karnataka'],
-    ['buyer',       'Anil Mehta',     'FreshCart Retail Pvt Ltd',     'buyer@agriplex.test',       '9000000004', 'Mumbai',   'Maharashtra'],
-    ['transporter', 'Suresh Yadav',   'Yadav Roadlines',              'transporter@agriplex.test', '9000000005', 'Nashik',   'Maharashtra'],
+    // role, name, organisation, email, phone, district, province, payout method, payout account, payout name
+    ['admin',       'Platform Admin', 'Agriplex',                         'admin@agriplex.test',       '0770000001', 'Harare',   'Harare',             null,      null,         null],
+    ['farmer',      'Tendai Moyo',    'Mutoko Horticulture Co-operative', 'farmer@agriplex.test',      '0770000002', 'Mutoko',   'Mashonaland East',   'ecocash', '0770000002', 'Tendai Moyo'],
+    ['farmer',      'Rudo Chikore',   null,                               'farmer2@agriplex.test',     '0710000003', 'Nyanga',   'Manicaland',         'onemoney','0710000003', 'Rudo Chikore'],
+    ['buyer',       'Farai Ndlovu',   'Harare Fresh Produce Traders',     'buyer@agriplex.test',       '0770000004', 'Harare',   'Harare',             'ecocash', '0770000004', 'Farai Ndlovu'],
+    ['transporter', 'Tinashe Banda',  'Banda Haulage',                    'transporter@agriplex.test', '0780000005', 'Marondera','Mashonaland East',   'ecocash', '0780000005', 'Tinashe Banda'],
 ];
 $insUser = $pdo->prepare(
-    'INSERT INTO users (role, name, organization, email, phone, password_hash, district, state)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO users (role, name, organization, email, phone, password_hash, district, state, payout_method, payout_account, payout_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 );
 $ids = [];
 foreach ($users as $u) {
-    $insUser->execute([$u[0], $u[1], $u[2], $u[3], $u[4], $hash, $u[5], $u[6]]);
+    $insUser->execute([$u[0], $u[1], $u[2], $u[3], $u[4], $hash, $u[5], $u[6], $u[7], $u[8], $u[9]]);
     $ids[$u[3]] = (int) $pdo->lastInsertId();
 }
 
 $crop = fn (string $n): int => (int) $pdo->query('SELECT id FROM crops WHERE name = ' . $pdo->quote($n))->fetchColumn();
 
+// Demo prices in USD are illustrative only.
 $listings = [
-    ['farmer@agriplex.test',  'Onion',        'Red onions, Nashik — FPO aggregated lot', 'Medium-large red onions, sorted and bagged in 50 kg sacks. Aggregated from 40 member farmers.', 'quintal', 120, 5, 1850, 'A', 'Nashik', 'Maharashtra'],
-    ['farmer@agriplex.test',  'Grapes',       'Thompson seedless grapes',                'Export-quality bunches, packed in 5 kg crates. Cold storage available until pickup.',            'crate',   400, 20, 340, 'A', 'Nashik', 'Maharashtra'],
-    ['farmer@agriplex.test',  'Tomato',       'Hybrid tomatoes, fresh harvest',          'Firm, uniformly red tomatoes. Harvested this week.',                                             'kg',      3000, 200, 18, 'B', 'Nashik', 'Maharashtra'],
-    ['farmer2@agriplex.test', 'Tomato',       'Kolar tomatoes, bulk',                    'Bulk lot suitable for processing and wholesale.',                                                'tonne',   12, 1, 14500, 'B', 'Kolar', 'Karnataka'],
-    ['farmer2@agriplex.test', 'Mango',        'Totapuri mangoes',                        'Ideal for pulp processing. Naturally ripened.',                                                  'tonne',   8, 1, 22000, 'ungraded', 'Kolar', 'Karnataka'],
-    ['farmer2@agriplex.test', 'Green Chilli', 'Green chilli, medium spice',              'Fresh green chillies, packed in 10 kg bags.',                                                    'kg',      800, 50, 32, 'A', 'Kolar', 'Karnataka'],
+    // seller, crop, title, description, unit, quantity, min order, price, grade, district, province
+    ['farmer@agriplex.test',  'Tomato',      'Mutoko tomatoes, co-op aggregated lot', 'Firm, ripe tomatoes in 30 kg crates. Aggregated from 25 member farmers; collection from the co-op shed.', 'crate', 400, 10, 7.50,  'A', 'Mutoko', 'Mashonaland East'],
+    ['farmer@agriplex.test',  'Butternut',   'Butternut, medium size',                'Cured butternut, 1–1.5 kg each. Stores well.',                                                         'kg',    3000, 100, 0.45, 'A', 'Mutoko', 'Mashonaland East'],
+    ['farmer@agriplex.test',  'Rape (Covo)', 'Fresh rape (covo), bundled',            'Harvested to order, sold by the bucket.',                                                              'bucket', 300, 10, 2.00,  'B', 'Mutoko', 'Mashonaland East'],
+    ['farmer2@agriplex.test', 'Potato',      'Nyanga potatoes, 15 kg pockets',        'Washed table potatoes packed in 15 kg pockets.',                                                       'bag',   600, 20, 9.00,  'A', 'Nyanga', 'Manicaland'],
+    ['farmer2@agriplex.test', 'Sugar Beans', 'Sugar beans, sorted and cleaned',       'Dry sugar beans, machine cleaned, 50 kg bags available.',                                              'tonne', 8, 1, 1350.00,     'ungraded', 'Nyanga', 'Manicaland'],
+    ['farmer2@agriplex.test', 'Avocado',     'Hass avocados',                          'Export-grade Hass avocados in 4 kg cartons, counted as crates.',                                       'crate', 500, 25, 6.00,  'A', 'Nyanga', 'Manicaland'],
 ];
 $insListing = $pdo->prepare(
     'INSERT INTO listings (seller_id, crop_id, title, description, unit, quantity_total, quantity_available,

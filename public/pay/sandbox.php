@@ -39,7 +39,7 @@ if (is_post()) {
     [$code, $message] = handle_payment_webhook($body, ['X-Agriplex-Signature' => $signature]);
 
     if ($type === 'payment.captured' && $code === 200) {
-        flash('success', 'Payment successful. ' . money($payment['amount']) . ' is now held in escrow.');
+        flash('success', 'Payment successful. Agriplex is holding ' . money($payment['amount']) . ' until you confirm delivery.');
     } else {
         flash('error', 'The payment did not go through. You can try again.');
     }
@@ -51,13 +51,13 @@ require __DIR__ . '/../../includes/header.php';
 ?>
 <section class="card narrow sandbox-checkout">
     <p class="sandbox-banner">SANDBOX — no real money is charged</p>
-    <h1>Pay into escrow</h1>
+    <h1>Paynow checkout (simulated)</h1>
     <dl class="facts">
         <dt>Order</dt><dd>#<?= e($payment['order_id']) ?> · <?= e($payment['title']) ?></dd>
         <dt>Amount</dt><dd><strong><?= e(money($payment['amount'])) ?></strong></dd>
         <dt>Reference</dt><dd class="small"><?= e($payment['provider_ref']) ?></dd>
     </dl>
-    <p class="muted small">In production this page is your payment partner's checkout (UPI, cards, net banking). Choose an outcome to simulate the partner's response.</p>
+    <p class="muted small">In production this is Paynow's checkout page (cards, Zimswitch, mobile money). Choose an outcome to simulate Paynow's response.</p>
     <form method="post" class="inline-actions">
         <?= csrf_field() ?>
         <button class="btn" name="outcome" value="success" type="submit">Simulate successful payment</button>

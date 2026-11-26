@@ -13,7 +13,7 @@ if (is_post()) {
     $action = input('action');
     switch ($action) {
         case 'pay':
-            [$error, $checkoutUrl] = start_escrow_payment($order, $me, input('delivery_address'));
+            [$error, $checkoutUrl] = start_escrow_payment($order, $me, input('delivery_address'), input('method', 'web'), input('phone'));
             if (!$error) {
                 header('Location: ' . $checkoutUrl);
                 exit;
@@ -22,7 +22,7 @@ if (is_post()) {
         case 'dispute':
             [$error, $disputeId] = raise_dispute($order, $me, input('reason'), input('description'), $_FILES['photo'] ?? null);
             if (!$error) {
-                flash('success', 'Dispute raised. The payment stays in escrow until Agriplex resolves it.');
+                flash('success', 'Dispute raised. Agriplex holds the payment until it is resolved.');
                 redirect('/dispute.php', ['id' => $disputeId]);
             }
             break;
@@ -46,19 +46,20 @@ $history  = order_history((int) $order['id']);
 $actions  = allowed_order_actions($order, $me);
 $party    = order_party($order, $me);
 $payment  = find_payment_for_order((int) $order['id']);
+$payouts  = payouts_for_order((int) $order['id']);
 $disputes = disputes_for_order((int) $order['id']);
 $ratings  = ratings_for_order((int) $order['id']);
 $canRate  = can_rate($order, $me);
 $buyerPays = (float) $order['total_amount'] + (float) $order['platform_fee'];
 
-$steps   = ['agreed' => 'Agreed', 'paid' => 'Paid into escrow', 'in_transit' => 'In transit', 'delivered' => 'Delivered', 'settled' => 'Settled'];
+$steps   = ['agreed' => 'Agreed', 'paid' => 'Paid', 'in_transit' => 'In transit', 'delivered' => 'Delivered', 'settled' => 'Settled'];
 $reached = array_flip(array_column($history, 'to_status'));
 $waiting = [
-    'agreed'     => 'Waiting for the buyer to pay into escrow.',
-    'paid'       => 'Payment is held in escrow. Waiting for the seller to dispatch.',
+    'agreed'     => 'Waiting for the buyer to pay.',
+    'paid'       => 'Payment received and held by Agriplex. Waiting for the seller to dispatch.',
     'in_transit' => 'On the way. The buyer confirms delivery to release payment.',
     'delivered'  => 'Delivered. Waiting for the buyer to confirm or raise a dispute.',
-    'disputed'   => 'A dispute is open. Payment stays in escrow until Agriplex resolves it.',
+    'disputed'   => 'A dispute is open. Agriplex holds the payment until the dispute is resolved.',
     'settled'    => 'This order is complete.',
     'refunded'   => 'This order was refunded to the buyer.',
     'cancelled'  => 'This order was cancelled.',
@@ -119,15 +120,31 @@ require __DIR__ . '/../includes/header.php';
 
         <?php if ($payment): ?>
             <div class="card">
-                <h2>Escrow payment</h2>
+                <h2>Payment</h2>
                 <dl class="facts">
                     <dt>Status</dt><dd><?= status_badge('pay_' . $payment['status']) ?></dd>
-                    <dt>Amount</dt><dd><?= e(money($payment['amount'])) ?></dd>
-                    <?php if ((float) $payment['released_amount'] > 0): ?><dt>Released to seller</dt><dd><?= e(money($payment['released_amount'])) ?></dd><?php endif; ?>
-                    <?php if ((float) $payment['refunded_amount'] > 0): ?><dt>Refunded to buyer</dt><dd><?= e(money($payment['refunded_amount'])) ?></dd><?php endif; ?>
-                    <dt>Reference</dt><dd class="small"><?= e($payment['provider']) ?> · <?= e($payment['provider_ref']) ?></dd>
+                    <dt>Amount</dt><dd><?= e(money($payment['amount'])) ?> <span class="muted small"><?= e($payment['currency']) ?></span></dd>
+                    <dt>Method</dt><dd><?= e(method_label($payment['method'])) ?><?= $payment['phone'] && $party !== 'seller' ? ' · ' . e($payment['phone']) : '' ?></dd>
+                    <dt>Reference</dt><dd class="small"><?= e($payment['provider_ref']) ?><?= $payment['provider_txn_ref'] ? ' · ' . e(ucfirst($payment['provider'])) . ' ' . e($payment['provider_txn_ref']) : '' ?></dd>
                 </dl>
-                <p class="muted small">Funds are held by Agriplex's payment partner, not by Agriplex, and are only released when delivery is confirmed.</p>
+                <?php if ($payment['status'] === 'created' && $party === 'buyer'): ?>
+                    <p><a class="btn btn-small btn-outline" href="<?= e(url('/pay/status.php', ['ref' => $payment['provider_ref']])) ?>">Check payment status</a></p>
+                <?php endif; ?>
+                <?php if ($payouts): ?>
+                    <h3>Payouts</h3>
+                    <ul class="payout-list">
+                        <?php foreach ($payouts as $po): ?>
+                            <?php if ($party === 'admin' || ($po['type'] === 'seller_payout' ? $party === 'seller' : $party === 'buyer')): ?>
+                                <li>
+                                    <?= $po['type'] === 'seller_payout' ? 'Payment to seller' : 'Refund to buyer' ?>:
+                                    <strong><?= e(money($po['amount'])) ?></strong> <?= status_badge('payout_' . $po['status']) ?>
+                                    <br><span class="muted small"><?= e($po['destination']) ?><?= $po['reference'] ? ' · ref ' . e($po['reference']) : '' ?></span>
+                                </li>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+                <p class="muted small">Agriplex holds the payment until delivery is confirmed, then pays the seller to their registered EcoCash, OneMoney or bank account.</p>
             </div>
         <?php endif; ?>
 
@@ -138,7 +155,7 @@ require __DIR__ . '/../includes/header.php';
                 <dt>Seller</dt><dd><?= e($order['seller_org'] ?: $order['seller_name']) ?><?= $order['seller_org'] ? ' · ' . e($order['seller_name']) : '' ?><br><span class="small"><?= reputation_html((int) $order['seller_id']) ?></span><?= $showPhones && $order['seller_phone'] ? '<br><span class="muted small">' . e($order['seller_phone']) . '</span>' : '' ?></dd>
                 <dt>Buyer</dt><dd><?= e($order['buyer_org'] ?: $order['buyer_name']) ?><?= $order['buyer_org'] ? ' · ' . e($order['buyer_name']) : '' ?><br><span class="small"><?= reputation_html((int) $order['buyer_id']) ?></span><?= $showPhones && $order['buyer_phone'] ? '<br><span class="muted small">' . e($order['buyer_phone']) . '</span>' : '' ?></dd>
             </dl>
-            <p class="muted small">Phone numbers are shared once payment is in escrow.</p>
+            <p class="muted small">Phone numbers are shared once the order is paid.</p>
         </div>
 
         <?php if ($ratings || $canRate): ?>
@@ -196,9 +213,18 @@ require __DIR__ . '/../includes/header.php';
                 <form method="post" class="action-form">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="pay">
-                    <p class="small">Pay <strong><?= e(money($buyerPays)) ?></strong> into escrow. The seller is paid only after you confirm delivery.</p>
+                    <p class="small">Pay <strong><?= e(money($buyerPays)) ?></strong>. Agriplex holds it and pays the seller only after you confirm delivery.</p>
                     <label>Delivery address
                         <textarea name="delivery_address" rows="3" maxlength="500" required><?= e($order['delivery_address']) ?></textarea>
+                    </label>
+                    <fieldset class="pay-methods">
+                        <legend>Pay with</legend>
+                        <?php foreach (payment_methods() as $m => $label): ?>
+                            <label class="radio-row"><input type="radio" name="method" value="<?= e($m) ?>" <?= $m === 'ecocash' ? 'checked' : '' ?> data-mobile="<?= $m === 'web' ? '0' : '1' ?>"> <?= e($label) ?></label>
+                        <?php endforeach; ?>
+                    </fieldset>
+                    <label data-phone-field>Mobile money number
+                        <input type="tel" name="phone" value="<?= e($me['phone']) ?>" placeholder="0771234567" autocomplete="tel">
                     </label>
                     <button type="submit" class="btn btn-block"><?= e(ORDER_ACTIONS['pay']['label']) ?></button>
                 </form>

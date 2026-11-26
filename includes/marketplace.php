@@ -295,7 +295,7 @@ function accept_offer(array $neg, array $user): array
  * Each action lists, per starting status, which parties may take it.
  */
 const ORDER_ACTIONS = [
-    'pay'            => ['label' => 'Pay into escrow',                    'from' => ['agreed' => ['buyer']]],
+    'pay'            => ['label' => 'Pay now',                            'from' => ['agreed' => ['buyer']]],
     'dispatch'       => ['label' => 'Mark as dispatched',                 'from' => ['paid' => ['seller']]],
     'mark_delivered' => ['label' => 'Mark as delivered',                  'from' => ['in_transit' => ['seller']]],
     'confirm'        => ['label' => 'Confirm delivery & release payment', 'from' => ['in_transit' => ['buyer'], 'delivered' => ['buyer']]],

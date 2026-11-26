@@ -102,9 +102,9 @@ require __DIR__ . '/../includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </label>
-            <label>State
+            <label>Province
                 <select name="state">
-                    <option value="">All states</option>
+                    <option value="">All provinces</option>
                     <?php foreach ($states as $s): ?>
                         <option value="<?= e($s) ?>" <?= $f['state'] === $s ? 'selected' : '' ?>><?= e($s) ?></option>
                     <?php endforeach; ?>

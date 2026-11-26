@@ -38,7 +38,7 @@ if (is_post()) {
         $errors['phone'] = 'Enter a valid phone number.';
     }
     if ($form['district'] === '' || $form['state'] === '') {
-        $errors['location'] = 'Enter your district and state.';
+        $errors['location'] = 'Enter your district and province.';
     }
     if (!is_string($password) || strlen($password) < 8) {
         $errors['password'] = 'Use at least 8 characters.';
@@ -91,7 +91,7 @@ require __DIR__ . '/../includes/header.php';
         </label>
         <?php if (isset($errors['name'])): ?><p class="field-error"><?= e($errors['name']) ?></p><?php endif; ?>
 
-        <label>Organisation / FPO / business name <span class="muted">(optional)</span>
+        <label>Co-operative / business name <span class="muted">(optional)</span>
             <input type="text" name="organization" value="<?= e($form['organization']) ?>" maxlength="160" autocomplete="organization">
         </label>
 
@@ -110,7 +110,7 @@ require __DIR__ . '/../includes/header.php';
             <label>District
                 <input type="text" name="district" value="<?= e($form['district']) ?>" required maxlength="100">
             </label>
-            <label>State
+            <label>Province
                 <input type="text" name="state" value="<?= e($form['state']) ?>" required maxlength="100">
             </label>
         </div>

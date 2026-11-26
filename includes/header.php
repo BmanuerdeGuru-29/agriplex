@@ -34,6 +34,7 @@ $nav = function (string $file, string $label) use ($current): string {
                 <?php if ($me['role'] === 'admin'): ?>
                     <?= $nav('/admin/index.php', 'Admin') ?>
                 <?php endif; ?>
+                <?= $nav('/profile.php', 'Profile') ?>
                 <span class="nav-user"><?= e($me['name']) ?> <small>(<?= e(ROLES[$me['role']] ?? ucfirst($me['role'])) ?>)</small></span>
                 <form method="post" action="<?= e(url('/logout.php')) ?>" class="inline">
                     <?= csrf_field() ?>

@@ -13,7 +13,7 @@ if (is_post()) {
     if (input('action') === 'resolve') {
         $amount = input('refund_amount') !== '' ? parse_amount(input('refund_amount')) : null;
         $error = resolve_dispute($dispute, $me, input('resolution'), $amount, input('note'));
-        $ok = 'Dispute resolved and escrow settled.';
+        $ok = 'Dispute resolved. Payouts have been created.';
     } else {
         $error = add_dispute_message($dispute, $me, input('message'), $_FILES['photo'] ?? null);
         $ok = 'Message added.';
@@ -99,7 +99,7 @@ require __DIR__ . '/../includes/header.php';
                 <dt>Platform fee</dt><dd><?= e(money($dispute['platform_fee'])) ?></dd>
                 <dt>Order status</dt><dd><?= status_badge($dispute['order_status']) ?></dd>
             </dl>
-            <?php if ($dispute['status'] === 'open'): ?><p class="muted small">The payment stays in escrow while the dispute is open.</p><?php endif; ?>
+            <?php if ($dispute['status'] === 'open'): ?><p class="muted small">Agriplex holds the payment while the dispute is open.</p><?php endif; ?>
         </div>
 
         <?php if ($isAdmin && $dispute['status'] === 'open'): ?>
@@ -117,7 +117,7 @@ require __DIR__ . '/../includes/header.php';
                     <label>Decision note (shown to both parties)
                         <textarea name="note" rows="3" maxlength="1000" required></textarea>
                     </label>
-                    <button class="btn btn-block" type="submit" data-confirm="Settle this dispute? Funds will move immediately and this cannot be undone.">Resolve and settle escrow</button>
+                    <button class="btn btn-block" type="submit" data-confirm="Resolve this dispute? Payouts will be created and this cannot be undone.">Resolve and create payouts</button>
                 </form>
                 <p class="muted small">Full refunds include the platform fee. Release and partial outcomes keep the fee.</p>
             </div>

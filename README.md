@@ -2,7 +2,7 @@
 
 **Trusted trade, payment and transport for farmers and buyers**
 
-Agriplex is an online agricultural marketplace where **farmer groups (FPOs)**, **buyers** and **transporters** trade with confidence. Buyers pay into escrow, produce is quality-graded from photos, transport is booked on the platform, and farmers get paid on delivery.
+Agriplex is an online agricultural marketplace for **Zimbabwe**, where **farmers and co-operatives**, **buyers** and **transporters** trade with confidence. Buyers pay in US$ through **Paynow** (EcoCash, OneMoney, cards), Agriplex holds the payment until delivery is confirmed, produce is quality-graded from photos, transport is booked on the platform, and farmers get paid on delivery.
 
 ![PHP](https://img.shields.io/badge/PHP-777BB4?logo=php&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-4479A1?logo=mysql&logoColor=white)
@@ -15,7 +15,6 @@ Agriplex is an online agricultural marketplace where **farmer groups (FPOs)**, *
 
 ## 💡 Why Agriplex
 
-- Indian farmers receive only about **33–37%** of the consumer price for staples like tomatoes, onions and potatoes.
 - Sub-Saharan Africa loses about **23%** of its food after harvest.
 - Most agri marketplaces that only *match* buyers and sellers have failed. The ones that survive control the **money** and the **movement of goods**.
 
@@ -25,8 +24,8 @@ Agriplex focuses on the parts of a trade that keep both sides coming back: **gua
 
 | | Feature | What it does |
 |---|---|---|
-| 🔒 | **Escrow payments** | Buyers pay into escrow held by a licensed payment partner; farmers are paid on confirmed delivery. |
-| 👨‍🌾 | **Farmer & FPO listings** | Farmer groups list produce, quantities and prices; individual farmers can list through their FPO or an agent. |
+| 🔒 | **Secure payments** | Buyers pay in US$ via Paynow (EcoCash, OneMoney, cards); Agriplex holds the money and pays farmers on confirmed delivery. |
+| 👨‍🌾 | **Farmer & co-op listings** | Farmers and co-operatives list produce, quantities and prices; individual farmers can list through their co-op or an agent. |
 | 🛒 | **Buyer marketplace** | Buyers search, compare and order produce directly from producers. |
 | 🤝 | **Negotiation** | Buyers and sellers agree price, quantity and quality grade inside the platform before paying. |
 | 📸 | **AI quality grading** | Photos at listing and at delivery produce a quality grade, so disputes are settled on evidence. |
@@ -38,9 +37,9 @@ Agriplex focuses on the parts of a trade that keep both sides coming back: **gua
 
 ## 👥 User Roles
 
-- **Farmer / FPO** – lists produce, negotiates, receives guaranteed payment on delivery.
+- **Farmer / co-op** – lists produce, negotiates, receives guaranteed payment on delivery.
 - **Field agent** – onboards farmers and lists on their behalf (assisted, low-literacy friendly).
-- **Buyer** – searches, negotiates, pays into escrow, confirms delivery and grade.
+- **Buyer** – searches, negotiates, pays via Paynow, confirms delivery and grade.
 - **Transporter** – accepts delivery jobs and is paid through the platform on completion.
 - **Admin** – oversees users, disputes, payments and platform health.
 
@@ -51,7 +50,7 @@ Agriplex combines several modest revenue lines instead of relying on one commiss
 - A small **buyer-side fee** (about 1–5%) on completed trades
 - A **margin on transport** bookings
 - **Referral fees** from partner lenders and input sellers
-- **Paid tiers** for FPOs, traders and agribusiness buyers
+- **Paid tiers** for co-operatives, traders and agribusiness buyers
 - **Sponsored content** from input companies
 
 Disease analysis and advisory content stay free for farmers.
@@ -64,7 +63,7 @@ Disease analysis and advisory content stay free for farmers.
 | Backend | PHP |
 | Database | MySQL |
 | AI / ML | Python (quality grading, crop disease analysis) |
-| Payments | Licensed payment aggregator with escrow (partner integration) |
+| Payments | Paynow Zimbabwe (US$): EcoCash, OneMoney, cards; manual payouts |
 
 ## 🗺️ Roadmap
 
@@ -105,7 +104,7 @@ All demo accounts use the password **`Agriplex@123`** (local testing only).
 | Email | Role |
 |---|---|
 | `admin@agriplex.test` | Admin |
-| `farmer@agriplex.test` | Farmer (FPO) |
+| `farmer@agriplex.test` | Farmer (co-operative) |
 | `farmer2@agriplex.test` | Farmer |
 | `buyer@agriplex.test` | Buyer |
 | `transporter@agriplex.test` | Transporter |
@@ -114,24 +113,39 @@ All demo accounts use the password **`Agriplex@123`** (local testing only).
 
 1. Log in as the **buyer**, open a listing and make an offer.
 2. Log in as the **farmer**, open *Negotiations* and accept or counter.
-3. As the buyer, open the order, add a delivery address and click **Pay into escrow**. The sandbox checkout lets you simulate a successful or failed payment.
+3. As the buyer, open the order, add a delivery address and choose **EcoCash**, **OneMoney** or **Paynow checkout**, and click **Pay now**. The sandbox lets you simulate the buyer approving or declining.
 4. As the farmer, **mark as dispatched** (and optionally **mark as delivered**).
 5. As the buyer, either **confirm delivery** (releases payment to the farmer) or **raise a dispute** with a photo.
 6. For disputes, log in as the **admin**, open *Admin → Disputes* and release, partially refund or fully refund.
 7. Both parties can then rate each other. The admin overview shows payment-backed metrics.
 
-### Escrow payments
+### Payments (Paynow, US$)
 
-Agriplex never holds buyer money. A licensed payment partner holds it in escrow, and Agriplex tells the partner when to release it to the seller or refund the buyer.
+Agriplex is set up for the Zimbabwean market: prices and payments are in **US dollars**, collected through **[Paynow](https://www.paynow.co.zw)**.
 
-- **Sandbox (default):** `includes/payments/SandboxGateway.php` simulates the partner locally. No real money moves.
-- **Webhook:** partners call `POST /webhooks/payment.php`. Events are HMAC-signed (`payments.webhook_secret`), verified, and processed once per event id.
+- **How money flows:** the buyer pays through Paynow (Paynow checkout for cards/Zimswitch, or an EcoCash / OneMoney prompt on their phone). The money lands in Agriplex's Paynow merchant account. Agriplex holds it until the buyer confirms delivery, then pays the farmer.
+- **Payouts are manual:** Paynow has no public payout or refund API, so seller payments and buyer refunds appear in **Admin → Payouts**. An admin sends each one (EcoCash, OneMoney, InnBucks or bank transfer) and records the transfer reference. Farmers add their payout details on their **Profile** page. Mobile-money payments are refunded to the number that paid.
+- **Status updates:** Paynow posts results to `POST /webhooks/payment.php` (hash-verified, processed once per reference and status). The payment status page also asks Paynow directly, which is what makes payments work on localhost where Paynow cannot reach the site.
 - **Fee:** buyers pay a 2% platform fee (`payments.buyer_fee_percent`). It is refunded on full refunds and kept on releases and partial refunds.
 - **Auto-confirm:** after the seller marks an order delivered, the buyer has 48 hours (`payments.auto_confirm_hours`) to confirm or dispute. Schedule this every 15 minutes:
   ```powershell
   C:\xampp\php\php.exe cron/auto_confirm.php
   ```
-- **Going live:** implement `PaymentGateway` for an RBI-authorised payment aggregator that supports escrow or split settlement, register it in `gateway()` in `includes/escrow.php`, and set `AGRIPLEX_PAYMENT_PROVIDER` and a strong `AGRIPLEX_WEBHOOK_SECRET`.
+- **Sandbox (default):** with no Paynow credentials the app runs a local sandbox that simulates Paynow, including mobile-money approvals. No real money moves.
+
+**Connecting Paynow:** create a **USD** integration in your Paynow merchant account, then put these in `config/config.local.php` or environment variables:
+
+| Setting | Environment variable |
+|---|---|
+| `payments.provider` = `paynow` | `AGRIPLEX_PAYMENT_PROVIDER=paynow` |
+| `paynow.integration_id` | `AGRIPLEX_PAYNOW_ID` |
+| `paynow.integration_key` | `AGRIPLEX_PAYNOW_KEY` |
+| `paynow.auth_email` (merchant email, used for mobile payments) | `AGRIPLEX_PAYNOW_EMAIL` |
+| `app_url` (public address Paynow can reach) | `AGRIPLEX_APP_URL` |
+
+Before going live, confirm with Paynow: which statuses mean "paid" (set in `paynow.paid_statuses`; currently `paid`, `awaiting delivery`, `delivered`), how test mode works for your integration, and which mobile methods your account supports.
+
+> **Regulatory note:** with Paynow, Agriplex receives buyers' money and holds it until delivery. Holding customer funds may require authorisation under Zimbabwe's national payment systems rules. Check with the Reserve Bank of Zimbabwe or a lawyer before taking real payments.
 
 ## 📁 Project Structure
 
@@ -140,8 +154,8 @@ config/        App, database and payment settings (config.local.php overrides)
 cron/          Scheduled jobs (auto-confirm deliveries)
 database/      schema.sql, migrations/, install.php and migrate.php
 includes/      Bootstrap, auth, marketplace, escrow, disputes & ratings, layout
-includes/payments/  Payment partner interface and sandbox implementation
-public/        Web root: pages, admin/, pay/, webhooks/, assets/, uploads/
+includes/payments/  Payment gateway interface, Paynow and sandbox gateways
+public/        Web root: pages, profile, admin/ (incl. payouts), pay/, webhooks/, assets/, uploads/
 storage/       Private files (dispute evidence), not web-accessible
 reports/       Market research report
 ```

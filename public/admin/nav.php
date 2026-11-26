@@ -5,6 +5,7 @@ if (!function_exists('current_user')) {
 }
 $adminPage = basename($_SERVER['SCRIPT_NAME'] ?? '');
 $openDisputes = (int) db()->query("SELECT COUNT(*) FROM disputes WHERE status = 'open'")->fetchColumn();
+$pendingPayouts = (int) db()->query("SELECT COUNT(*) FROM payouts WHERE status IN ('pending', 'failed')")->fetchColumn();
 $adminLinks = [
     'index.php'    => 'Overview',
     'users.php'    => 'Users',
@@ -12,6 +13,7 @@ $adminLinks = [
     'orders.php'   => 'Orders',
     'disputes.php' => 'Disputes' . ($openDisputes ? " ($openDisputes)" : ''),
     'payments.php' => 'Payments',
+    'payouts.php'  => 'Payouts' . ($pendingPayouts ? " ($pendingPayouts)" : ''),
 ];
 ?>
 <div class="page-head"><h1>Admin</h1></div>

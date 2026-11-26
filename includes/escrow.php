@@ -1,7 +1,7 @@
 <?php
 /**
- * Escrow payments: starting a payment, processing partner webhooks, and
- * releasing or refunding held funds.
+ * Payments held until delivery: starting a payment (Paynow or sandbox),
+ * processing status updates, and paying out to sellers or refunding buyers.
  *
  * Money rules:
  *   buyer pays   = order goods value (total_amount) + platform_fee
@@ -9,12 +9,19 @@
  *   full refund  → buyer receives everything back, including the fee
  *   partial      → buyer receives part of the goods value; seller the rest;
  *                  Agriplex keeps the fee
+ *
+ * Releases and refunds create payout records. With Paynow these are queued for
+ * an admin to send (EcoCash/OneMoney/bank) and confirm; the sandbox completes
+ * them immediately.
  */
 
 declare(strict_types=1);
 
 require_once __DIR__ . '/payments/PaymentGateway.php';
 require_once __DIR__ . '/payments/SandboxGateway.php';
+require_once __DIR__ . '/payments/PaynowGateway.php';
+
+const PAYOUT_METHODS = ['ecocash' => 'EcoCash', 'onemoney' => 'OneMoney', 'innbucks' => 'InnBucks', 'bank' => 'Bank transfer'];
 
 function gateway(): PaymentGateway
 {
@@ -22,10 +29,25 @@ function gateway(): PaymentGateway
     if ($gw === null) {
         $gw = match (config('payments.provider')) {
             'sandbox' => new SandboxGateway((string) config('payments.webhook_secret')),
+            'paynow'  => new PaynowGateway(
+                (string) config('paynow.integration_id'),
+                (string) config('paynow.integration_key'),
+                (string) config('paynow.auth_email'),
+                (string) config('paynow.initiate_url'),
+                (string) config('paynow.mobile_url'),
+                (array) config('paynow.paid_statuses'),
+                (array) config('paynow.failed_statuses'),
+            ),
             default   => throw new RuntimeException('Unknown payment provider: ' . config('payments.provider')),
         };
     }
     return $gw;
+}
+
+/** Payment methods offered at checkout: 'web' plus mobile money methods. */
+function payment_methods(): array
+{
+    return ['web' => 'Paynow checkout (card, Zimswitch, mobile money)'] + (array) config('payments.mobile_methods');
 }
 
 function platform_fee_for(float $goodsTotal): float
@@ -45,6 +67,20 @@ function find_payment_for_order(int $orderId): ?array
     return $s->fetch() ?: null;
 }
 
+function find_payment_by_ref(string $ref): ?array
+{
+    $s = db()->prepare('SELECT * FROM payments WHERE provider = ? AND provider_ref = ?');
+    $s->execute([gateway()->name(), $ref]);
+    return $s->fetch() ?: null;
+}
+
+function payouts_for_order(int $orderId): array
+{
+    $s = db()->prepare('SELECT p.*, u.name AS recipient_name FROM payouts p JOIN users u ON u.id = p.recipient_id WHERE p.order_id = ? ORDER BY p.id');
+    $s->execute([$orderId]);
+    return $s->fetchAll();
+}
+
 function record_payment_event(?int $paymentId, string $eventId, string $type, string $direction, ?string $payload, string $note = ''): bool
 {
     try {
@@ -62,17 +98,28 @@ function record_payment_event(?int $paymentId, string $eventId, string $type, st
 }
 
 // ---------------------------------------------------------------------------
-// Paying into escrow
+// Paying
 // ---------------------------------------------------------------------------
 
 /**
- * Buyer starts paying for an agreed order. Saves the delivery address and
- * returns [error|null, checkoutUrl|null].
+ * Buyer starts paying for an agreed order.
+ * Returns [error|null, redirectUrl|null]. For mobile money the redirect is our
+ * status page, which waits for the buyer to approve the prompt on their phone.
  */
-function start_escrow_payment(array $order, array $buyer, string $deliveryAddress): array
+function start_escrow_payment(array $order, array $buyer, string $deliveryAddress, string $method = 'web', string $phone = ''): array
 {
     if ($order['status'] !== 'agreed' || (int) $order['buyer_id'] !== (int) $buyer['id']) {
         return ['This order cannot be paid right now.', null];
+    }
+    if (!array_key_exists($method, payment_methods())) {
+        return ['Choose a payment method.', null];
+    }
+    $phoneNorm = null;
+    if ($method !== 'web') {
+        $phoneNorm = normalise_zw_mobile($phone);
+        if ($phoneNorm === null) {
+            return ['Enter the ' . payment_methods()[$method] . ' number to charge, e.g. 0771234567.', null];
+        }
     }
     $deliveryAddress = trim($deliveryAddress) !== '' ? trim($deliveryAddress) : (string) $order['delivery_address'];
     if ($deliveryAddress === '') {
@@ -81,30 +128,65 @@ function start_escrow_payment(array $order, array $buyer, string $deliveryAddres
     db()->prepare('UPDATE orders SET delivery_address = ? WHERE id = ?')
         ->execute([mb_substr($deliveryAddress, 0, 500), $order['id']]);
 
-    // Reuse an unfinished payment so a buyer who goes back does not create duplicates.
     $s = db()->prepare("SELECT * FROM payments WHERE order_id = ? AND status IN ('created', 'held') ORDER BY id DESC LIMIT 1");
     $s->execute([$order['id']]);
     $existing = $s->fetch() ?: null;
-    if ($existing && $existing['status'] === 'created') {
-        return [null, gateway()->checkoutUrl($existing['provider_ref'])];
+    if ($existing && $existing['status'] === 'held') {
+        return ['This order is already paid.', null];
     }
     if ($existing) {
-        return ['This order already has a payment in progress.', null];
+        // Check whether the earlier attempt went through before starting another.
+        refresh_payment_status($existing);
+        $existing = find_payment_by_ref($existing['provider_ref']);
+        if ($existing['status'] === 'held') {
+            return ['This order is already paid.', null];
+        }
+        if ($existing['status'] === 'created') {
+            // Abandon the unfinished attempt locally. If it still completes, the
+            // money is refunded automatically (see apply_payment_event()).
+            db()->prepare("UPDATE payments SET status = 'failed', closed_at = NOW(), last_status = 'superseded' WHERE id = ? AND status = 'created'")
+                ->execute([$existing['id']]);
+        }
     }
 
-    $amount = round((float) $order['total_amount'] + (float) $order['platform_fee'], 2);
     $gw = gateway();
-    $created = $gw->createPayment((int) $order['id'], $amount, (string) config('payments.currency_code'));
+    $payment = [
+        'provider_ref' => 'AGX' . $order['id'] . '-' . strtoupper(bin2hex(random_bytes(3))),
+        'amount'       => round((float) $order['total_amount'] + (float) $order['platform_fee'], 2),
+        'method'       => $method,
+        'phone'        => $phoneNorm,
+    ];
     db()->prepare(
-        'INSERT INTO payments (order_id, provider, provider_ref, amount, fee_amount, currency) VALUES (?, ?, ?, ?, ?, ?)'
-    )->execute([$order['id'], $gw->name(), $created['provider_ref'], $amount, $order['platform_fee'], config('payments.currency_code')]);
+        'INSERT INTO payments (order_id, provider, provider_ref, method, phone, amount, fee_amount, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$order['id'], $gw->name(), $payment['provider_ref'], $method, $phoneNorm, $payment['amount'], $order['platform_fee'], config('payments.currency_code')]);
+    $paymentId = (int) db()->lastInsertId();
 
-    return [null, $gw->checkoutUrl($created['provider_ref'])];
+    $result = $gw->initiate($payment, $order, $buyer);
+    if (!$result['ok']) {
+        db()->prepare("UPDATE payments SET status = 'failed', closed_at = NOW(), last_status = 'initiate_error' WHERE id = ?")->execute([$paymentId]);
+        return [$result['error'], null];
+    }
+    db()->prepare('UPDATE payments SET poll_url = ? WHERE id = ?')->execute([$result['poll_url'], $paymentId]);
+    if (!empty($result['instructions'])) {
+        $_SESSION['pay_instructions'][$payment['provider_ref']] = (string) $result['instructions'];
+    }
+
+    return [null, $result['redirect_url'] ?: url('/pay/status.php', ['ref' => $payment['provider_ref']])];
 }
 
-/**
- * Verify and apply an inbound webhook. Returns [httpStatus, message].
- */
+/** Ask the gateway for the latest status of an unfinished payment and apply it. */
+function refresh_payment_status(array $payment): void
+{
+    if (!in_array($payment['status'], ['created', 'failed'], true)) {
+        return;
+    }
+    $event = gateway()->checkStatus($payment);
+    if ($event !== null && $event['provider_ref'] === $payment['provider_ref']) {
+        apply_payment_event($event);
+    }
+}
+
+/** Verify and apply an inbound status update. Returns [httpStatus, message]. */
 function handle_payment_webhook(string $rawBody, array $headers): array
 {
     $headers = array_change_key_case($headers, CASE_LOWER);
@@ -116,8 +198,8 @@ function handle_payment_webhook(string $rawBody, array $headers): array
 }
 
 /**
- * Apply a verified, normalised payment event. Idempotent: replaying the same
- * event id does nothing. Returns a short status message.
+ * Apply a verified, normalised payment event. Idempotent: the same event id is
+ * processed once. Returns a short status message.
  */
 function apply_payment_event(array $event): string
 {
@@ -137,11 +219,18 @@ function apply_payment_event(array $event): string
             return 'unknown payment reference';
         }
 
+        $pdo->prepare('UPDATE payments SET last_status = ?, provider_txn_ref = COALESCE(?, provider_txn_ref) WHERE id = ?')
+            ->execute([mb_substr((string) ($event['raw_status'] ?? ''), 0, 40), $event['provider_txn_ref'] ?? null, $payment['id']]);
+
         $note = '';
-        if ($event['type'] === 'payment.failed') {
+        if ($event['type'] === 'payment.pending') {
+            $note = 'still pending (' . ($event['raw_status'] ?? '') . ')';
+        } elseif ($event['type'] === 'payment.failed') {
             if ($payment['status'] === 'created') {
                 $pdo->prepare("UPDATE payments SET status = 'failed', closed_at = NOW() WHERE id = ?")->execute([$payment['id']]);
                 $note = 'payment marked failed';
+            } elseif ($payment['status'] === 'held') {
+                $note = 'gateway reported ' . ($event['raw_status'] ?? 'failure') . ' on a held payment; needs admin review';
             }
         } elseif ($event['type'] === 'payment.captured') {
             // Money has been taken from the buyer. It must end up either held
@@ -149,27 +238,27 @@ function apply_payment_event(array $event): string
             if (!in_array($payment['status'], ['created', 'failed'], true)) {
                 $note = 'payment already ' . $payment['status'];
             } elseif (!amounts_equal((float) $event['amount'], (float) $payment['amount'])) {
+                $order = lock_order((int) $payment['order_id']);
                 $payment['status'] = 'held';
-                refund_payment_locked($payment, (float) $event['amount'], 'refunded');
-                $note = 'amount mismatch (expected ' . $payment['amount'] . ', got ' . $event['amount'] . '); captured amount refunded';
+                refund_payment_locked($payment, $order, (float) $event['amount'], 'Captured amount did not match the order');
+                $note = 'amount mismatch (expected ' . $payment['amount'] . ', got ' . $event['amount'] . '); refund queued';
             } else {
-                $o = $pdo->prepare('SELECT * FROM orders WHERE id = ? FOR UPDATE');
-                $o->execute([$payment['order_id']]);
-                $order = $o->fetch();
+                $order = lock_order((int) $payment['order_id']);
                 $otherHeld = $pdo->prepare("SELECT COUNT(*) FROM payments WHERE order_id = ? AND status = 'held' AND id <> ?");
                 $otherHeld->execute([$order['id'], $payment['id']]);
 
                 if ($order['status'] === 'agreed' && !(int) $otherHeld->fetchColumn()) {
                     $pdo->prepare("UPDATE payments SET status = 'held', held_at = NOW() WHERE id = ?")->execute([$payment['id']]);
                     $pdo->prepare("UPDATE orders SET status = 'paid' WHERE id = ?")->execute([$order['id']]);
-                    log_order_status((int) $order['id'], 'agreed', 'paid', null, 'Payment of ' . money($payment['amount']) . ' held in escrow (' . $payment['provider_ref'] . ')');
+                    log_order_status((int) $order['id'], 'agreed', 'paid', null,
+                        'Payment of ' . money($payment['amount']) . ' received via ' . method_label($payment['method']) . ' (' . $payment['provider_ref'] . ')');
                     $note = 'funds held, order paid';
                 } else {
                     // Order cancelled or already paid while the buyer was paying: return the money.
                     $pdo->prepare('UPDATE payments SET held_at = NOW() WHERE id = ?')->execute([$payment['id']]);
                     $payment['status'] = 'held';
-                    refund_payment_locked($payment, (float) $payment['amount'], 'refunded');
-                    $note = 'order no longer payable (' . $order['status'] . '); refunded';
+                    refund_payment_locked($payment, $order, (float) $payment['amount'], 'Order was no longer payable (' . $order['status'] . ')');
+                    $note = 'order no longer payable (' . $order['status'] . '); refund queued';
                 }
             }
         } else {
@@ -188,13 +277,25 @@ function apply_payment_event(array $event): string
     }
 }
 
+function lock_order(int $orderId): array
+{
+    $o = db()->prepare('SELECT * FROM orders WHERE id = ? FOR UPDATE');
+    $o->execute([$orderId]);
+    return $o->fetch();
+}
+
+function method_label(string $method): string
+{
+    return payment_methods()[$method] ?? ucfirst($method);
+}
+
 // ---------------------------------------------------------------------------
 // Releasing and refunding
 // ---------------------------------------------------------------------------
 
 /**
- * Close the escrow for an order. Must be called inside a transaction, with the
- * order row already locked by the caller.
+ * Close the held payment for an order. Call inside a transaction with the order
+ * row already locked.
  *
  * $mode: 'release' (seller gets goods value), 'refund' (buyer gets everything),
  *        'partial' (buyer gets $refundAmount of the goods value, seller the rest).
@@ -206,14 +307,12 @@ function settle_escrow_locked(array $order, string $mode, float $refundAmount = 
     $p->execute([$order['id']]);
     $payment = $p->fetch();
     if (!$payment) {
-        return 'No escrowed payment was found for this order.';
+        return 'No held payment was found for this order.';
     }
-
     $goods = (float) $order['total_amount'];
-    $gw = gateway();
 
     if ($mode === 'refund') {
-        return refund_payment_locked($payment, (float) $payment['amount'], 'refunded');
+        return refund_payment_locked($payment, $order, (float) $payment['amount'], 'Full refund');
     }
 
     if ($mode === 'partial') {
@@ -221,19 +320,15 @@ function settle_escrow_locked(array $order, string $mode, float $refundAmount = 
         if ($refundAmount <= 0 || $refundAmount >= $goods) {
             return 'A partial refund must be more than zero and less than the goods value of ' . money($goods) . '.';
         }
-        $r = $gw->refund($payment, $refundAmount);
-        if (!$r['ok']) {
-            return 'Refund failed at the payment partner: ' . $r['error'];
+        if ($err = create_payout($payment, $order, 'buyer_refund', $refundAmount, 'Partial refund after dispute')) {
+            return $err;
         }
-        record_payment_event((int) $payment['id'], $r['ref'], 'refund.processed', 'outbound', null, 'Partial refund ' . money($refundAmount));
     }
 
     $release = round($goods - ($mode === 'partial' ? $refundAmount : 0), 2);
-    $t = $gw->release($payment, $release);
-    if (!$t['ok']) {
-        return 'Release failed at the payment partner: ' . $t['error'];
+    if ($err = create_payout($payment, $order, 'seller_payout', $release, 'Payment for order #' . $order['id'])) {
+        return $err;
     }
-    record_payment_event((int) $payment['id'], $t['ref'], 'transfer.processed', 'outbound', null, 'Released ' . money($release) . ' to seller');
 
     db()->prepare(
         'UPDATE payments SET status = ?, released_amount = ?, refunded_amount = ?, closed_at = NOW() WHERE id = ?'
@@ -241,17 +336,85 @@ function settle_escrow_locked(array $order, string $mode, float $refundAmount = 
     return null;
 }
 
-/** Refund a held payment in full or in part and close it. Caller holds the lock. */
-function refund_payment_locked(array $payment, float $amount, string $status): ?string
+/** Refund a held payment (full or a set amount) and close it. Caller holds the lock. */
+function refund_payment_locked(array $payment, array $order, float $amount, string $note): ?string
 {
-    $r = gateway()->refund($payment, $amount);
-    if (!$r['ok']) {
-        return 'Refund failed at the payment partner: ' . $r['error'];
+    if ($err = create_payout($payment, $order, 'buyer_refund', $amount, $note)) {
+        return $err;
     }
-    record_payment_event((int) $payment['id'], $r['ref'], 'refund.processed', 'outbound', null, 'Refunded ' . money($amount) . ' to buyer');
-    db()->prepare("UPDATE payments SET status = ?, refunded_amount = ?, closed_at = NOW() WHERE id = ?")
-        ->execute([$status, round($amount, 2), $payment['id']]);
+    db()->prepare("UPDATE payments SET status = 'refunded', refunded_amount = ?, closed_at = NOW() WHERE id = ?")
+        ->execute([round($amount, 2), $payment['id']]);
     return null;
+}
+
+/**
+ * Record money owed to a seller or buyer and hand it to the gateway. Paynow
+ * leaves it pending for an admin; the sandbox completes it at once.
+ */
+function create_payout(array $payment, array $order, string $type, float $amount, string $note): ?string
+{
+    $recipientId = (int) ($type === 'seller_payout' ? $order['seller_id'] : $order['buyer_id']);
+    $u = db()->prepare('SELECT name, payout_method, payout_account, payout_name FROM users WHERE id = ?');
+    $u->execute([$recipientId]);
+    $user = $u->fetch();
+
+    // Refunds go back to the mobile wallet that paid, if there was one.
+    if ($type === 'buyer_refund' && $payment['method'] !== 'web' && !empty($payment['phone'])) {
+        $method = $payment['method'];
+        $destination = method_label($method) . ' ' . $payment['phone'] . ' (number that paid)';
+    } elseif (!empty($user['payout_method']) && !empty($user['payout_account'])) {
+        $method = $user['payout_method'];
+        $destination = (PAYOUT_METHODS[$method] ?? $method) . ' ' . $user['payout_account']
+            . ($user['payout_name'] ? ' · ' . $user['payout_name'] : '');
+    } else {
+        $method = null;
+        $destination = 'No payout details on file — contact ' . $user['name'];
+    }
+
+    db()->prepare(
+        'INSERT INTO payouts (payment_id, order_id, recipient_id, type, amount, currency, method, destination, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$payment['id'], $order['id'], $recipientId, $type, round($amount, 2), $payment['currency'], $method, mb_substr($destination, 0, 255), mb_substr($note, 0, 500)]);
+    $payoutId = (int) db()->lastInsertId();
+
+    $result = gateway()->disburse(['id' => $payoutId, 'type' => $type, 'amount' => $amount, 'method' => $method, 'destination' => $destination]);
+    if (!$result['ok']) {
+        return 'Payout failed: ' . ($result['error'] ?? 'unknown error');
+    }
+    if (!$result['pending']) {
+        db()->prepare("UPDATE payouts SET status = 'paid', reference = ?, completed_at = NOW() WHERE id = ?")->execute([$result['ref'], $payoutId]);
+        record_payment_event((int) $payment['id'], (string) $result['ref'], $type . '.sent', 'outbound', null, money($amount) . ' to ' . $destination);
+    }
+    return null;
+}
+
+/** Admin confirms a manual payout was sent. */
+function complete_payout(int $payoutId, array $admin, string $reference, string $note): ?string
+{
+    if ($admin['role'] !== 'admin') {
+        return 'Only admins can confirm payouts.';
+    }
+    if (mb_strlen($reference) < 3) {
+        return 'Enter the transfer reference (EcoCash/OneMoney transaction ID or bank reference).';
+    }
+    $s = db()->prepare("UPDATE payouts SET status = 'paid', reference = ?, note = CONCAT_WS(' | ', note, NULLIF(?, '')), completed_at = NOW(), completed_by = ?
+                        WHERE id = ? AND status IN ('pending', 'failed')");
+    $s->execute([mb_substr($reference, 0, 100), mb_substr($note, 0, 200), $admin['id'], $payoutId]);
+    return $s->rowCount() ? null : 'This payout is not pending.';
+}
+
+/** Admin marks a manual payout as failed (e.g. wrong number); it can be retried later. */
+function fail_payout(int $payoutId, array $admin, string $note): ?string
+{
+    if ($admin['role'] !== 'admin') {
+        return 'Only admins can update payouts.';
+    }
+    if (mb_strlen($note) < 3) {
+        return 'Say why the payout failed.';
+    }
+    $s = db()->prepare("UPDATE payouts SET status = 'failed', note = CONCAT_WS(' | ', note, ?), completed_by = ? WHERE id = ? AND status = 'pending'");
+    $s->execute([mb_substr($note, 0, 200), $admin['id'], $payoutId]);
+    return $s->rowCount() ? null : 'This payout is not pending.';
 }
 
 /**
@@ -269,19 +432,13 @@ function auto_confirm_due_orders(): int
         $pdo = db();
         $pdo->beginTransaction();
         try {
-            $o = $pdo->prepare('SELECT * FROM orders WHERE id = ? FOR UPDATE');
-            $o->execute([$id]);
-            $order = $o->fetch();
-            if ($order['status'] !== 'delivered') {
-                $pdo->rollBack();
-                continue;
-            }
-            if (settle_escrow_locked($order, 'release') !== null) {
+            $order = lock_order((int) $id);
+            if ($order['status'] !== 'delivered' || settle_escrow_locked($order, 'release') !== null) {
                 $pdo->rollBack();
                 continue;
             }
             $pdo->prepare("UPDATE orders SET status = 'settled' WHERE id = ?")->execute([$id]);
-            log_order_status((int) $id, 'delivered', 'settled', null, 'Confirmation window ended with no dispute; funds released to seller');
+            log_order_status((int) $id, 'delivered', 'settled', null, 'Confirmation window ended with no dispute; payment released to seller');
             $pdo->commit();
             $done++;
         } catch (Throwable $e) {

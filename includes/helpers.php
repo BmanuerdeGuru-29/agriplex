@@ -21,6 +21,20 @@ function url(string $path = '/', array $query = []): string
     return $url;
 }
 
+/** Absolute URL (scheme + host) for links sent to outside services, e.g. Paynow. */
+function absolute_url(string $path = '/', array $query = []): string
+{
+    return rtrim((string) config('app_url'), '/') . url($path, $query);
+}
+
+/** Normalise a Zimbabwean mobile number to 07XXXXXXXX, or null if invalid. */
+function normalise_zw_mobile(string $phone): ?string
+{
+    $p = preg_replace('/[\s\-()]/', '', $phone);
+    $p = preg_replace('/^(\+263|00263|263)/', '0', (string) $p);
+    return preg_match('/^07[1-8]\d{7}$/', (string) $p) ? $p : null;
+}
+
 function upload_url(?string $file): ?string
 {
     return $file ? url(config('uploads.listing_url') . '/' . rawurlencode($file)) : null;
@@ -140,9 +154,12 @@ function grade_label(string $grade): string
 function status_badge(string $status): string
 {
     $labels = [
-        'paid'             => 'Paid (in escrow)',
+        'paid'             => 'Paid',
+        'payout_pending'   => 'Pending payout',
+        'payout_paid'      => 'Sent',
+        'payout_failed'    => 'Payout failed',
         'pay_created'      => 'Awaiting payment',
-        'pay_held'         => 'Held in escrow',
+        'pay_held'         => 'Held by Agriplex',
         'pay_released'     => 'Released to seller',
         'pay_refunded'     => 'Refunded',
         'pay_split'        => 'Split',
@@ -181,6 +198,6 @@ function pagination(int $page, int $pages, array $params): string
 }
 
 /** Constant lists shared by forms and validation. */
-const UNITS  = ['kg', 'quintal', 'tonne', 'crate', 'dozen'];
+const UNITS  = ['kg', 'tonne', 'bag', 'crate', 'bucket', 'dozen'];
 const GRADES = ['A', 'B', 'C', 'ungraded'];
-const ROLES  = ['farmer' => 'Farmer / FPO', 'buyer' => 'Buyer', 'transporter' => 'Transporter'];
+const ROLES  = ['farmer' => 'Farmer / Co-op', 'buyer' => 'Buyer', 'transporter' => 'Transporter'];

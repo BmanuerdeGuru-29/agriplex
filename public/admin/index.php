@@ -59,9 +59,11 @@ require __DIR__ . '/nav.php';
 <h2>Money (from payment records)</h2>
 <div class="stat-grid">
     <div class="stat-card"><span>GMV (paid orders, goods value)</span><strong><?= e(money($money['gmv'])) ?></strong></div>
-    <div class="stat-card"><span>Held in escrow now</span><strong><?= e(money($money['in_escrow'])) ?></strong></div>
-    <div class="stat-card"><span>Released to sellers</span><strong><?= e(money($money['released'])) ?></strong></div>
+    <div class="stat-card"><span>Held until delivery</span><strong><?= e(money($money['in_escrow'])) ?></strong></div>
+    <div class="stat-card"><span>Released to sellers (incl. pending payout)</span><strong><?= e(money($money['released'])) ?></strong></div>
     <div class="stat-card"><span>Refunded to buyers</span><strong><?= e(money($money['refunded'])) ?></strong></div>
+    <?php $pendingPayout = db()->query("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS t FROM payouts WHERE status IN ('pending','failed')")->fetch(); ?>
+    <a class="stat-card <?= (int) $pendingPayout['n'] ? 'stat-alert' : '' ?>" href="<?= e(url('/admin/payouts.php')) ?>"><span>Payouts to send (<?= (int) $pendingPayout['n'] ?>)</span><strong><?= e(money($pendingPayout['t'])) ?></strong></a>
     <div class="stat-card"><span>Platform fee revenue</span><strong><?= e(money($money['fee_revenue'])) ?></strong></div>
 </div>
 

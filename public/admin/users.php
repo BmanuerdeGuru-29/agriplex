@@ -41,7 +41,7 @@ require __DIR__ . '/nav.php';
     <input type="search" name="q" value="<?= e($q) ?>" placeholder="Name, email or organisation">
     <select name="role">
         <option value="">All roles</option>
-        <?php foreach (['farmer' => 'Farmer / FPO', 'buyer' => 'Buyer', 'transporter' => 'Transporter', 'admin' => 'Admin'] as $v => $label): ?>
+        <?php foreach (['farmer' => 'Farmer / Co-op', 'buyer' => 'Buyer', 'transporter' => 'Transporter', 'admin' => 'Admin'] as $v => $label): ?>
             <option value="<?= e($v) ?>" <?= $role === $v ? 'selected' : '' ?>><?= e($label) ?></option>
         <?php endforeach; ?>
     </select>

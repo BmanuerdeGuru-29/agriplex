@@ -36,10 +36,10 @@ if ($me['role'] === 'farmer') {
         ['Active listings', number_format((int) $c['active_listings']), url('/my_listings.php')],
         ['Open negotiations', number_format((int) $c['open_negs']), url('/negotiations.php')],
         ['Orders in progress', number_format((int) $c['active_orders']), url('/orders.php')],
-        ['Secured in escrow', money($c['in_escrow']), url('/orders.php')],
+        ['Paid, awaiting delivery', money($c['in_escrow']), url('/orders.php')],
         ['Received', money($c['earned']), url('/orders.php', ['status' => 'completed'])],
     ];
-    $addTodos("o.seller_id = ? AND o.status = 'paid'", [$id], fn ($o) => 'Dispatch order #' . $o['id'] . ' (' . money($o['total_amount']) . ' secured in escrow)');
+    $addTodos("o.seller_id = ? AND o.status = 'paid'", [$id], fn ($o) => 'Dispatch order #' . $o['id'] . ' (' . money($o['total_amount']) . ' paid)');
     $addTodos("o.seller_id = ? AND o.status = 'in_transit'", [$id], fn ($o) => 'Mark order #' . $o['id'] . ' as delivered when it arrives');
     $addTodos("o.seller_id = ? AND o.status = 'disputed'", [$id], fn ($o) => 'Respond to the dispute on order #' . $o['id']);
 } elseif ($me['role'] === 'buyer') {
@@ -59,8 +59,12 @@ if ($me['role'] === 'farmer') {
         ['Completed orders', number_format((int) $c['completed']), url('/orders.php', ['status' => 'completed'])],
         ['Total paid', money($c['spent']), url('/orders.php', ['status' => 'all'])],
     ];
-    $addTodos("o.buyer_id = ? AND o.status = 'agreed'", [$id], fn ($o) => 'Pay for order #' . $o['id'] . ' (' . money((float) $o['total_amount'] + (float) $o['platform_fee']) . ' into escrow)');
+    $addTodos("o.buyer_id = ? AND o.status = 'agreed'", [$id], fn ($o) => 'Pay for order #' . $o['id'] . ' (' . money((float) $o['total_amount'] + (float) $o['platform_fee']) . ')');
     $addTodos("o.buyer_id = ? AND o.status IN ('in_transit','delivered')", [$id], fn ($o) => ($o['status'] === 'delivered' ? 'Confirm delivery or raise a dispute: order #' : 'Confirm delivery when order #') . $o['id'] . ($o['status'] === 'delivered' ? '' : ' arrives'));
+}
+
+if ($me['role'] === 'farmer' && empty($me['payout_method'])) {
+    array_unshift($todo, ['Add your EcoCash, OneMoney or bank details so you can be paid', url('/profile.php')]);
 }
 
 if (in_array($me['role'], ['farmer', 'buyer'], true)) {
@@ -106,8 +110,8 @@ require __DIR__ . '/../includes/header.php';
 <?php if ($me['role'] === 'transporter'): ?>
     <div class="card callout">
         <h2>🚚 Transport jobs are coming soon</h2>
-        <p>Your transporter account is ready. In the next release you'll be able to see delivery jobs from paid orders, bid on routes and get paid from escrow on completed deliveries.</p>
-        <p class="muted">Make sure your district and state are correct so we can match you with nearby jobs.</p>
+        <p>Your transporter account is ready. In the next release you'll be able to see delivery jobs from paid orders, bid on routes and get paid on completed deliveries.</p>
+        <p class="muted">Make sure your district and province are correct so we can match you with nearby jobs.</p>
     </div>
 <?php else: ?>
     <div class="stat-grid">

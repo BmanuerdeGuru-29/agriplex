@@ -30,10 +30,22 @@
         var currency = out.getAttribute('data-currency') || '';
         var update = function () {
             var total = (parseFloat(price.value) || 0) * (parseFloat(qty.value) || 0);
-            out.textContent = currency + total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            out.textContent = currency + total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         };
         price.addEventListener('input', update);
         qty.addEventListener('input', update);
         update();
+    });
+    // Show the mobile number field only for mobile money payment methods
+    document.querySelectorAll('.pay-methods').forEach(function (set) {
+        var form = set.closest('form');
+        var phone = form && form.querySelector('[data-phone-field]');
+        if (!phone) return;
+        var sync = function () {
+            var checked = set.querySelector('input:checked');
+            phone.hidden = !checked || checked.getAttribute('data-mobile') !== '1';
+        };
+        set.addEventListener('change', sync);
+        sync();
     });
 })();

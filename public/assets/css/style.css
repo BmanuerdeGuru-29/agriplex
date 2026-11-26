@@ -275,3 +275,15 @@ a.stat-card:hover { border-color: var(--green-600); }
     .progress li, .progress li:first-child, .progress li:last-child { border-radius: 6px; }
     .offer { max-width: 100%; }
 }
+
+/* Payments & payouts */
+.pay-methods { margin: .25rem 0 .75rem; }
+.pay-methods .radio-row { margin-bottom: .35rem; }
+.payout-list { list-style: none; padding: 0; margin: 0 0 1rem; }
+.payout-list li { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.payout-list li:last-child { border-bottom: 0; }
+.payout-form { display: grid; gap: .35rem; min-width: 190px; }
+.payout-form input { margin: 0; padding: .35rem .5rem; font-size: .85rem; }
+.badge-payout_pending { background: #fff0c2; color: #7a4f0d; }
+.badge-payout_paid { background: var(--green-100); color: var(--green-900); }
+.badge-payout_failed { background: var(--red-100); color: var(--red-600); }

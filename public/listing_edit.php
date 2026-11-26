@@ -67,7 +67,7 @@ if (is_post()) {
         $errors[] = 'Enter a price per unit.';
     }
     if ($form['district'] === '' || $form['state'] === '') {
-        $errors[] = 'Enter the pickup district and state.';
+        $errors[] = 'Enter the pickup district and province.';
     }
     foreach (['harvest_date', 'available_until'] as $d) {
         if ($form[$d] !== '' && !DateTime::createFromFormat('Y-m-d', $form[$d])) {
@@ -186,7 +186,7 @@ require __DIR__ . '/../includes/header.php';
             <label>Pickup district
                 <input type="text" name="district" value="<?= e($form['district']) ?>" required maxlength="100">
             </label>
-            <label>Pickup state
+            <label>Pickup province
                 <input type="text" name="state" value="<?= e($form['state']) ?>" required maxlength="100">
             </label>
         </div>

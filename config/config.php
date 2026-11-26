@@ -10,8 +10,8 @@
 $config = [
     'app_name'  => 'Agriplex',
     'base_url'  => '',            // e.g. '/agriplex/public' when served from an XAMPP subfolder
-    'currency'  => '₹',
-    'timezone'  => 'Asia/Kolkata',
+    'currency'  => 'US$',
+    'timezone'  => 'Africa/Harare',
     'debug'     => false,
 
     'db' => [
@@ -31,15 +31,37 @@ $config = [
 
     'per_page' => 12,
 
-    // Escrow payments through a licensed payment partner.
-    // 'sandbox' simulates the partner locally (no real money). To go live,
-    // implement includes/payments/<Provider>Gateway.php and set 'provider'.
+    // Absolute base URL of the site, used for payment return and result URLs.
+    // Paynow must be able to reach '<app_url>/webhooks/payment.php' for instant
+    // updates; on localhost the app falls back to polling Paynow instead.
+    'app_url' => getenv('AGRIPLEX_APP_URL') ?: 'http://127.0.0.1:8000',
+
+    // Payments are collected in USD and held until the buyer confirms delivery.
+    // 'sandbox' simulates the gateway locally (no real money). 'paynow' uses Paynow Zimbabwe.
     'payments' => [
         'provider'           => getenv('AGRIPLEX_PAYMENT_PROVIDER') ?: 'sandbox',
-        'currency_code'      => 'INR',
-        'webhook_secret'     => getenv('AGRIPLEX_WEBHOOK_SECRET') ?: 'sandbox-secret-change-me',
+        'currency_code'      => 'USD',
+        'webhook_secret'     => getenv('AGRIPLEX_WEBHOOK_SECRET') ?: 'sandbox-secret-change-me', // sandbox only
         'buyer_fee_percent'  => 2.0,   // platform fee charged to the buyer on top of the goods value
         'auto_confirm_hours' => 48,    // buyer's window to confirm or dispute after the seller marks delivered
+        'mobile_methods'     => ['ecocash' => 'EcoCash', 'onemoney' => 'OneMoney'],
+    ],
+
+    // Paynow Zimbabwe (https://www.paynow.co.zw). Create a USD integration in your
+    // Paynow merchant account and put its ID and key here (or in env variables).
+    'paynow' => [
+        'integration_id'  => getenv('AGRIPLEX_PAYNOW_ID') ?: '',
+        'integration_key' => getenv('AGRIPLEX_PAYNOW_KEY') ?: '',
+        // Merchant email sent as 'authemail' for mobile (EcoCash/OneMoney) payments.
+        // While an integration is in test mode, Paynow expects this to be the
+        // email address registered on the merchant account.
+        'auth_email'      => getenv('AGRIPLEX_PAYNOW_EMAIL') ?: '',
+        'initiate_url'    => 'https://www.paynow.co.zw/interface/initiatetransaction',
+        'mobile_url'      => 'https://www.paynow.co.zw/interface/remotetransaction',
+        // Status values treated as "money received". Confirm against your Paynow
+        // account documentation; 'paid' is the status the official SDKs check.
+        'paid_statuses'   => ['paid', 'awaiting delivery', 'delivered'],
+        'failed_statuses' => ['cancelled', 'failed', 'disputed', 'refunded'],
     ],
 
     'storage' => [
