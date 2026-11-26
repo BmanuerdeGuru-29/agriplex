@@ -30,6 +30,10 @@ $nav = function (string $file, string $label) use ($current): string {
                 <?php if (in_array($me['role'], ['farmer', 'buyer'], true)): ?>
                     <?= $nav('/negotiations.php', 'Negotiations') ?>
                     <?= $nav('/orders.php', 'Orders') ?>
+                    <?= $nav('/jobs.php', 'Deliveries') ?>
+                <?php endif; ?>
+                <?php if ($me['role'] === 'transporter'): ?>
+                    <?= $nav('/jobs.php', 'Jobs') ?>
                 <?php endif; ?>
                 <?php if ($me['role'] === 'admin'): ?>
                     <?= $nav('/admin/index.php', 'Admin') ?>

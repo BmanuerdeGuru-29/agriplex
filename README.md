@@ -107,7 +107,8 @@ All demo accounts use the password **`Agriplex@123`** (local testing only).
 | `farmer@agriplex.test` | Farmer (co-operative) |
 | `farmer2@agriplex.test` | Farmer |
 | `buyer@agriplex.test` | Buyer |
-| `transporter@agriplex.test` | Transporter |
+| `transporter@agriplex.test` | Transporter (5 t truck) |
+| `transporter2@agriplex.test` | Transporter (refrigerated) |
 
 ### Try the trade flow
 
@@ -118,6 +119,16 @@ All demo accounts use the password **`Agriplex@123`** (local testing only).
 5. As the buyer, either **confirm delivery** (releases payment to the farmer) or **raise a dispute** with a photo.
 6. For disputes, log in as the **admin**, open *Admin → Disputes* and release, partially refund or fully refund.
 7. Both parties can then rate each other. The admin overview shows payment-backed metrics.
+
+### Try transport
+
+1. As the **buyer**, open a **paid** order and choose **Need transport? Get bids from transporters**.
+2. Log in as **transporter** and **transporter2**, open **Jobs** and place bids.
+3. As the buyer, open the job, accept a bid and pay the transport fee (bid + 10% margin).
+4. As the transporter, **mark as collected** (the order goes in transit), then **mark as delivered** with a photo.
+5. As the buyer, **confirm delivery** on the order. The seller and the transporter both get payouts, and the buyer can rate the transporter.
+
+Transporters are never asked to pay upfront. If the transporter withdraws, the buyer cancels before collection, or a dispute ends in a full refund, the transport fee is refunded.
 
 ### Payments (Paynow, US$)
 
@@ -156,7 +167,7 @@ database/      schema.sql, migrations/, install.php and migrate.php
 includes/      Bootstrap, auth, marketplace, escrow, disputes & ratings, layout
 includes/payments/  Payment gateway interface, Paynow and sandbox gateways
 public/        Web root: pages, profile, admin/ (incl. payouts), pay/, webhooks/, assets/, uploads/
-storage/       Private files (dispute evidence), not web-accessible
+storage/       Private files (dispute evidence, delivery photos), not web-accessible
 reports/       Market research report
 ```
 

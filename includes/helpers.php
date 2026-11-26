@@ -165,6 +165,17 @@ function status_badge(string $status): string
         'pay_split'        => 'Split',
         'pay_failed'       => 'Failed',
         'dispute_open'     => 'Dispute open',
+        'job_open'             => 'Taking bids',
+        'job_awaiting_payment' => 'Awaiting payment',
+        'job_assigned'         => 'Assigned',
+        'job_picked_up'        => 'Collected',
+        'job_delivered'        => 'Delivered',
+        'job_completed'        => 'Completed',
+        'job_cancelled'        => 'Cancelled',
+        'bid_active'           => 'Active',
+        'bid_accepted'         => 'Accepted',
+        'bid_rejected'         => 'Not chosen',
+        'bid_withdrawn'        => 'Withdrawn',
         'dispute_resolved' => 'Resolved',
     ];
     $label = $labels[$status] ?? ucwords(str_replace('_', ' ', $status));

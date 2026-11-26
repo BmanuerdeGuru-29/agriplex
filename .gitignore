@@ -5,3 +5,5 @@ public/uploads/listings/*
 Thumbs.db
 storage/disputes/*
 !storage/disputes/.gitkeep
+storage/deliveries/*
+!storage/deliveries/.gitkeep

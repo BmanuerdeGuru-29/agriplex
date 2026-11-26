@@ -26,6 +26,19 @@ if (is_post()) {
                 redirect('/dispute.php', ['id' => $disputeId]);
             }
             break;
+        case 'request_transport':
+            [$error, $jobId] = post_delivery_job($order, $me, [
+                'dropoff_province'    => input('dropoff_province'),
+                'weight_kg'           => input('weight_kg'),
+                'needs_refrigeration' => !empty($_POST['needs_refrigeration']),
+                'pickup_date'         => input('pickup_date'),
+                'notes'               => input('notes'),
+            ]);
+            if (!$error) {
+                flash('success', 'Delivery job posted. Transporters can now bid.');
+                redirect('/job.php', ['id' => $jobId]);
+            }
+            break;
         case 'rate':
             $error = submit_rating($order, $me, (int) input('score'), input('comment'));
             if (!$error) {
@@ -47,6 +60,9 @@ $actions  = allowed_order_actions($order, $me);
 $party    = order_party($order, $me);
 $payment  = find_payment_for_order((int) $order['id']);
 $payouts  = payouts_for_order((int) $order['id']);
+$jobs     = jobs_for_order((int) $order['id']);
+$activeJob = active_job_for_order((int) $order['id']);
+$transporterHandles = $activeJob && in_array($activeJob['status'], ['awaiting_payment', 'assigned', 'picked_up', 'delivered'], true);
 $disputes = disputes_for_order((int) $order['id']);
 $ratings  = ratings_for_order((int) $order['id']);
 $canRate  = can_rate($order, $me);
@@ -134,9 +150,9 @@ require __DIR__ . '/../includes/header.php';
                     <h3>Payouts</h3>
                     <ul class="payout-list">
                         <?php foreach ($payouts as $po): ?>
-                            <?php if ($party === 'admin' || ($po['type'] === 'seller_payout' ? $party === 'seller' : $party === 'buyer')): ?>
+                            <?php if ($party === 'admin' || ($po['type'] === 'seller_payout' && $party === 'seller') || ($po['type'] === 'buyer_refund' && $party === 'buyer')): ?>
                                 <li>
-                                    <?= $po['type'] === 'seller_payout' ? 'Payment to seller' : 'Refund to buyer' ?>:
+                                    <?= ['seller_payout' => 'Payment to seller', 'buyer_refund' => 'Refund to buyer', 'transporter_payout' => 'Payment to transporter'][$po['type']] ?>:
                                     <strong><?= e(money($po['amount'])) ?></strong> <?= status_badge('payout_' . $po['status']) ?>
                                     <br><span class="muted small"><?= e($po['destination']) ?><?= $po['reference'] ? ' · ref ' . e($po['reference']) : '' ?></span>
                                 </li>
@@ -157,6 +173,19 @@ require __DIR__ . '/../includes/header.php';
             </dl>
             <p class="muted small">Phone numbers are shared once the order is paid.</p>
         </div>
+
+        <?php if ($jobs): ?>
+            <div class="card">
+                <h2>Delivery</h2>
+                <ul class="payout-list">
+                    <?php foreach ($jobs as $j): ?>
+                        <li><a href="<?= e(url('/job.php', ['id' => $j['id']])) ?>">Job #<?= e($j['id']) ?></a> <?= status_badge('job_' . $j['status']) ?>
+                            <?= $j['transporter_name'] ? '· ' . e($j['transporter_name']) : '' ?>
+                            <?= $j['transport_fee'] !== null && $party !== 'seller' ? '· ' . e(money((float) $j['transport_fee'] + (float) $j['platform_margin'])) : '' ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+        <?php endif; ?>
 
         <?php if ($ratings || $canRate): ?>
             <div class="card">
@@ -230,8 +259,45 @@ require __DIR__ . '/../includes/header.php';
                 </form>
             <?php endif; ?>
 
+            <?php if ($party === 'buyer' && $order['status'] === 'paid' && !$activeJob): ?>
+                <details class="transport-box" <?= query('transport') ? 'open' : '' ?>>
+                    <summary>🚚 Need transport? Get bids from transporters</summary>
+                    <form method="post">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="request_transport">
+                        <label>Drop-off province
+                            <select name="dropoff_province" required>
+                                <?php foreach (ZW_PROVINCES as $p): ?>
+                                    <option value="<?= e($p) ?>" <?= $p === $me['state'] ? 'selected' : '' ?>><?= e($p) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <div class="grid-2">
+                            <label>Approx. weight (kg)
+                                <input type="number" name="weight_kg" min="1" max="60000" value="<?= e(estimated_weight_kg($order)) ?>" required>
+                            </label>
+                            <label>Pickup from
+                                <input type="date" name="pickup_date" min="<?= e(date('Y-m-d')) ?>" value="<?= e(date('Y-m-d', strtotime('+1 day'))) ?>" required>
+                            </label>
+                        </div>
+                        <label class="radio-row"><input type="checkbox" name="needs_refrigeration" value="1"> Needs a refrigerated vehicle</label>
+                        <label>Notes for transporters <span class="muted">(optional)</span>
+                            <textarea name="notes" rows="2" maxlength="1000" placeholder="Loading help, access, delivery hours…"></textarea>
+                        </label>
+                        <button class="btn btn-outline btn-block" type="submit">Post delivery job</button>
+                        <p class="muted small">The drop-off address is your delivery address above. You pay the transport fee only after you accept a bid.</p>
+                    </form>
+                </details>
+            <?php endif; ?>
+
+            <?php if ($transporterHandles): ?>
+                <p class="small">🚚 An Agriplex transporter is handling this delivery. <a href="<?= e(url('/job.php', ['id' => $activeJob['id']])) ?>">Track job #<?= e($activeJob['id']) ?> →</a></p>
+            <?php elseif ($activeJob): ?>
+                <p class="small">🚚 Delivery job #<?= e($activeJob['id']) ?> is <?= e(str_replace('_', ' ', $activeJob['status'])) ?>. <a href="<?= e(url('/job.php', ['id' => $activeJob['id']])) ?>">View bids →</a></p>
+            <?php endif; ?>
+
             <?php foreach (['dispatch', 'mark_delivered', 'confirm'] as $a): ?>
-                <?php if (in_array($a, $actions, true)): ?>
+                <?php if (in_array($a, $actions, true) && !($transporterHandles && $a !== 'confirm')): ?>
                     <form method="post" class="action-form">
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="<?= e($a) ?>">

@@ -68,7 +68,7 @@ require __DIR__ . '/nav.php';
             <tr>
                 <td>#<?= e($p['id']) ?><br><span class="muted small"><?= e(fmt_datetime($p['created_at'])) ?></span></td>
                 <td><a href="<?= e(url('/order.php', ['id' => $p['order_id']])) ?>">#<?= e($p['order_id']) ?></a><br><span class="muted small"><?= e($p['listing_title']) ?></span></td>
-                <td><?= $p['type'] === 'seller_payout' ? 'Seller payment' : 'Buyer refund' ?></td>
+                <td><?= ['seller_payout' => 'Seller payment', 'buyer_refund' => 'Buyer refund', 'transporter_payout' => 'Transporter payment'][$p['type']] ?></td>
                 <td><?= e($p['recipient_name']) ?><br><span class="muted small"><?= e($p['recipient_phone']) ?></span></td>
                 <td class="small"><?= e($p['destination']) ?><?php if ($p['note']): ?><br><span class="muted"><?= e($p['note']) ?></span><?php endif; ?></td>
                 <td><strong><?= e(money($p['amount'])) ?></strong></td>

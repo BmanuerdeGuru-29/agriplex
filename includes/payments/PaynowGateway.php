@@ -54,7 +54,7 @@ final class PaynowGateway implements PaymentGateway
             'reference'      => $payment['provider_ref'],
             'amount'         => number_format((float) $payment['amount'], 2, '.', ''),
             'id'             => $this->integrationId,
-            'additionalinfo' => 'Agriplex order ' . $order['id'],
+            'additionalinfo' => str_starts_with((string) $payment['provider_ref'], 'AGT') ? 'Agriplex delivery for order ' . $order['id'] : 'Agriplex order ' . $order['id'],
             'authemail'      => $authEmail,
             'status'         => 'Message',
         ];

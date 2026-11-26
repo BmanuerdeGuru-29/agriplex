@@ -27,12 +27,13 @@ $ops = $pdo->query(
 // Every money figure below comes from payment records, not from order statuses.
 $money = $pdo->query(
     "SELECT
-        COALESCE(SUM(CASE WHEN p.status IN ('held','released','split') THEN o.total_amount END), 0) AS gmv,
+        COALESCE(SUM(CASE WHEN p.purpose = 'order' AND p.status IN ('held','released','split') THEN o.total_amount END), 0) AS gmv,
+        COALESCE(SUM(CASE WHEN p.purpose = 'transport' AND p.status = 'released' THEN p.fee_amount END), 0) AS transport_revenue,
         COALESCE(SUM(CASE WHEN p.status = 'held' THEN p.amount END), 0) AS in_escrow,
         COALESCE(SUM(p.released_amount), 0) AS released,
         COALESCE(SUM(p.refunded_amount), 0) AS refunded,
-        COALESCE(SUM(CASE WHEN p.status IN ('released','split') THEN p.fee_amount END), 0) AS fee_revenue,
-        COUNT(CASE WHEN p.status IN ('held','released','refunded','split') THEN 1 END) AS paid_orders
+        COALESCE(SUM(CASE WHEN p.purpose = 'order' AND p.status IN ('released','split') THEN p.fee_amount END), 0) AS fee_revenue,
+        COUNT(CASE WHEN p.purpose = 'order' AND p.status IN ('held','released','refunded','split') THEN 1 END) AS paid_orders
      FROM payments p JOIN orders o ON o.id = p.order_id"
 )->fetch();
 
@@ -40,7 +41,7 @@ $money = $pdo->query(
 $repeat = $pdo->query(
     "SELECT COUNT(*) AS buyers, COALESCE(SUM(n >= 2), 0) AS repeaters
      FROM (SELECT o.buyer_id, COUNT(*) AS n FROM orders o JOIN payments p ON p.order_id = o.id
-           WHERE p.status IN ('held','released','split') GROUP BY o.buyer_id) t"
+           WHERE p.purpose = 'order' AND p.status IN ('held','released','split') GROUP BY o.buyer_id) t"
 )->fetch();
 $repeatRate  = $repeat['buyers'] ? round(100 * $repeat['repeaters'] / $repeat['buyers']) . '%' : '—';
 $disputed    = (int) $pdo->query('SELECT COUNT(DISTINCT order_id) FROM disputes')->fetchColumn();
@@ -65,6 +66,7 @@ require __DIR__ . '/nav.php';
     <?php $pendingPayout = db()->query("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS t FROM payouts WHERE status IN ('pending','failed')")->fetch(); ?>
     <a class="stat-card <?= (int) $pendingPayout['n'] ? 'stat-alert' : '' ?>" href="<?= e(url('/admin/payouts.php')) ?>"><span>Payouts to send (<?= (int) $pendingPayout['n'] ?>)</span><strong><?= e(money($pendingPayout['t'])) ?></strong></a>
     <div class="stat-card"><span>Platform fee revenue</span><strong><?= e(money($money['fee_revenue'])) ?></strong></div>
+    <div class="stat-card"><span>Transport margin revenue</span><strong><?= e(money($money['transport_revenue'])) ?></strong></div>
 </div>
 
 <h2>Pilot metrics</h2>
@@ -77,6 +79,8 @@ require __DIR__ . '/nav.php';
 
 <h2>Operations</h2>
 <div class="stat-grid">
+    <?php $jobStats = db()->query("SELECT SUM(status = 'open') AS open_jobs, SUM(status IN ('assigned','picked_up','delivered')) AS active_jobs, SUM(status = 'completed') AS done FROM delivery_jobs")->fetch(); ?>
+    <a class="stat-card" href="<?= e(url('/admin/deliveries.php')) ?>"><span>Delivery jobs: open / active / done</span><strong><?= (int) $jobStats['open_jobs'] ?> / <?= (int) $jobStats['active_jobs'] ?> / <?= (int) $jobStats['done'] ?></strong></a>
     <div class="stat-card"><span>Farmers / buyers / transporters</span><strong><?= (int) ($users['farmer'] ?? 0) ?> / <?= (int) ($users['buyer'] ?? 0) ?> / <?= (int) ($users['transporter'] ?? 0) ?></strong></div>
     <div class="stat-card"><span>Active listings</span><strong><?= e(number_format((int) $ops['active_listings'])) ?></strong></div>
     <div class="stat-card"><span>Open negotiations</span><strong><?= e(number_format((int) $ops['open_negs'])) ?></strong></div>

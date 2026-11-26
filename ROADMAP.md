@@ -44,11 +44,15 @@ Goal: give both sides a reason to keep trading through Agriplex after the first 
 
 Goal: make delivery bookable without owning a fleet.
 
-- [ ] Transporter profiles (vehicle type, capacity, routes)
-- [ ] Delivery jobs posted from paid orders; transporters bid or accept
-- [ ] Trip status updates and proof-of-delivery photos
-- [ ] Transporter payout from the held payment after delivery (no prepayment)
-- [ ] Transport margin as a platform revenue line
+- [x] Transporter profiles (vehicle type, capacity, refrigeration, plate, provinces served)
+- [x] Delivery jobs posted by buyers from paid orders; transporters in matching provinces bid; capacity and cold-chain checks
+- [x] Buyer accepts a bid and pays the transport fee via Paynow; held until delivery
+- [x] Trip status updates (collected → delivered) that move the order automatically, with private proof-of-delivery photos
+- [x] Transporter payout created when the buyer confirms delivery (no prepayment); refunds on cancellation, transporter withdrawal or a refunded dispute
+- [x] 10% transport margin as a platform revenue line (`transport.margin_percent`)
+- [x] Buyers rate transporters; transporter reputation counts completed trips
+- [ ] Live GPS tracking and route-based pricing suggestions
+- [ ] Load pooling: several small orders on one truck
 
 ## Phase 4 — AI modules (Python)
 

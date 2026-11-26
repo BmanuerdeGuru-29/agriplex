@@ -159,7 +159,8 @@ function resolve_dispute(array $dispute, array $admin, string $resolution, ?floa
             return 'The order is no longer in dispute.';
         }
 
-        if ($err = settle_escrow_locked($order, $resolution, (float) $refundAmount)) {
+        if (($err = settle_escrow_locked($order, $resolution, (float) $refundAmount))
+            || ($err = settle_transport_locked($order, $resolution === 'refund' ? 'refund' : 'release'))) {
             $pdo->rollBack();
             return $err;
         }
@@ -200,8 +201,9 @@ function can_rate(array $order, array $user): bool
     if (!in_array($party, ['buyer', 'seller'], true) || !in_array($order['status'], ['settled', 'refunded'], true)) {
         return false;
     }
-    $s = db()->prepare('SELECT 1 FROM ratings WHERE order_id = ? AND rater_id = ?');
-    $s->execute([$order['id'], $user['id']]);
+    $ratee = $party === 'buyer' ? $order['seller_id'] : $order['buyer_id'];
+    $s = db()->prepare('SELECT 1 FROM ratings WHERE order_id = ? AND rater_id = ? AND ratee_id = ?');
+    $s->execute([$order['id'], $user['id'], $ratee]);
     return !$s->fetchColumn();
 }
 
@@ -241,9 +243,10 @@ function user_reputation(int $userId): array
     $s = db()->prepare(
         "SELECT (SELECT AVG(score) FROM ratings WHERE ratee_id = :a) AS avg_score,
                 (SELECT COUNT(*) FROM ratings WHERE ratee_id = :b) AS rating_count,
-                (SELECT COUNT(*) FROM orders WHERE (buyer_id = :c OR seller_id = :d) AND status = 'settled') AS completed"
+                (SELECT COUNT(*) FROM orders WHERE (buyer_id = :c OR seller_id = :d) AND status = 'settled')
+                + (SELECT COUNT(*) FROM delivery_jobs WHERE transporter_id = :e AND status = 'completed') AS completed"
     );
-    $s->execute(['a' => $userId, 'b' => $userId, 'c' => $userId, 'd' => $userId]);
+    $s->execute(['a' => $userId, 'b' => $userId, 'c' => $userId, 'd' => $userId, 'e' => $userId]);
     $r = $s->fetch();
     return [
         'avg'       => $r['avg_score'] !== null ? round((float) $r['avg_score'], 1) : null,

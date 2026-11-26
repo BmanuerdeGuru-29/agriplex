@@ -63,6 +63,67 @@ if ($me['role'] === 'farmer') {
     $addTodos("o.buyer_id = ? AND o.status IN ('in_transit','delivered')", [$id], fn ($o) => ($o['status'] === 'delivered' ? 'Confirm delivery or raise a dispute: order #' : 'Confirm delivery when order #') . $o['id'] . ($o['status'] === 'delivered' ? '' : ' arrives'));
 }
 
+if ($me['role'] === 'transporter') {
+    $profile = transporter_profile($id);
+    $openMatching = 0;
+    if ($profile) {
+        $marks = implode(',', array_fill(0, count($profile['provinces']), '?'));
+        $s = $pdo->prepare("SELECT COUNT(*) FROM delivery_jobs WHERE status = 'open' AND (pickup_province IN ($marks) OR dropoff_province IN ($marks))");
+        $s->execute(array_merge($profile['provinces'], $profile['provinces']));
+        $openMatching = (int) $s->fetchColumn();
+    }
+    $s = $pdo->prepare(
+        "SELECT
+            (SELECT COUNT(*) FROM delivery_bids WHERE transporter_id = ? AND status = 'active') AS active_bids,
+            (SELECT COUNT(*) FROM delivery_jobs WHERE transporter_id = ? AND status IN ('assigned','picked_up','delivered')) AS active_trips,
+            (SELECT COUNT(*) FROM delivery_jobs WHERE transporter_id = ? AND status = 'completed') AS completed,
+            (SELECT COALESCE(SUM(amount), 0) FROM payouts WHERE recipient_id = ? AND type = 'transporter_payout') AS earned"
+    );
+    $s->execute(array_fill(0, 4, $id));
+    $c = $s->fetch();
+    $cards = [
+        ['Open jobs in your provinces', number_format($openMatching), url('/jobs.php')],
+        ['Active bids', number_format((int) $c['active_bids']), url('/jobs.php')],
+        ['Trips in progress', number_format((int) $c['active_trips']), url('/jobs.php')],
+        ['Completed trips', number_format((int) $c['completed']), url('/jobs.php')],
+        ['Earned', money($c['earned']), url('/jobs.php')],
+    ];
+    if (!$profile) {
+        $todo[] = ['Add your vehicle and the provinces you serve', url('/profile.php')];
+    }
+    if (empty($me['payout_method'])) {
+        $todo[] = ['Add your EcoCash, OneMoney or bank details so you can be paid', url('/profile.php')];
+    }
+    $s = $pdo->prepare("SELECT id, status, cargo FROM delivery_jobs WHERE transporter_id = ? AND status IN ('assigned','picked_up') ORDER BY pickup_date");
+    $s->execute([$id]);
+    foreach ($s->fetchAll() as $j) {
+        $todo[] = [($j['status'] === 'assigned' ? 'Collect: ' : 'Deliver: ') . $j['cargo'] . ' (job #' . $j['id'] . ')', url('/job.php', ['id' => $j['id']])];
+    }
+}
+
+if ($me['role'] === 'buyer') {
+    $s = $pdo->prepare(
+        "SELECT j.id, j.status, (SELECT COUNT(*) FROM delivery_bids b WHERE b.job_id = j.id AND b.status = 'active') AS bids
+         FROM delivery_jobs j WHERE j.posted_by = ? AND j.status IN ('open','awaiting_payment')"
+    );
+    $s->execute([$id]);
+    foreach ($s->fetchAll() as $j) {
+        if ($j['status'] === 'awaiting_payment') {
+            $todo[] = ['Pay the transport fee for delivery job #' . $j['id'], url('/job.php', ['id' => $j['id']])];
+        } elseif ((int) $j['bids']) {
+            $todo[] = ['Review ' . $j['bids'] . ' transport bid' . ((int) $j['bids'] === 1 ? '' : 's') . ' on job #' . $j['id'], url('/job.php', ['id' => $j['id']])];
+        }
+    }
+    $s = $pdo->prepare(
+        "SELECT j.id FROM delivery_jobs j WHERE j.posted_by = ? AND j.status = 'completed'
+         AND NOT EXISTS (SELECT 1 FROM ratings r WHERE r.order_id = j.order_id AND r.rater_id = ? AND r.ratee_id = j.transporter_id)"
+    );
+    $s->execute([$id, $id]);
+    foreach ($s->fetchAll(PDO::FETCH_COLUMN) as $jid) {
+        $todo[] = ['Rate the transporter on delivery job #' . $jid, url('/job.php', ['id' => $jid])];
+    }
+}
+
 if ($me['role'] === 'farmer' && empty($me['payout_method'])) {
     array_unshift($todo, ['Add your EcoCash, OneMoney or bank details so you can be paid', url('/profile.php')]);
 }
@@ -100,20 +161,15 @@ require __DIR__ . '/../includes/header.php';
         <p class="muted"><?= e($me['organization'] ?: ROLES[$me['role']]) ?> · <?= e($me['district']) ?>, <?= e($me['state']) ?></p>
         <p class="small"><?= reputation_html($id) ?></p>
     </div>
-    <?php if ($me['role'] === 'farmer'): ?>
+    <?php if ($me['role'] === 'transporter'): ?>
+        <a class="btn" href="<?= e(url('/jobs.php')) ?>">Find jobs</a>
+    <?php elseif ($me['role'] === 'farmer'): ?>
         <a class="btn" href="<?= e(url('/listing_edit.php')) ?>">+ New listing</a>
     <?php elseif ($me['role'] === 'buyer'): ?>
         <a class="btn" href="<?= e(url('/listings.php')) ?>">Browse produce</a>
     <?php endif; ?>
 </div>
 
-<?php if ($me['role'] === 'transporter'): ?>
-    <div class="card callout">
-        <h2>🚚 Transport jobs are coming soon</h2>
-        <p>Your transporter account is ready. In the next release you'll be able to see delivery jobs from paid orders, bid on routes and get paid on completed deliveries.</p>
-        <p class="muted">Make sure your district and province are correct so we can match you with nearby jobs.</p>
-    </div>
-<?php else: ?>
     <div class="stat-grid">
         <?php foreach ($cards as [$label, $value, $href]): ?>
             <a class="stat-card" href="<?= e($href) ?>"><span><?= e($label) ?></span><strong><?= e($value) ?></strong></a>
@@ -132,5 +188,4 @@ require __DIR__ . '/../includes/header.php';
             <p class="muted">You're all caught up.</p>
         <?php endif; ?>
     </section>
-<?php endif; ?>
 <?php require __DIR__ . '/../includes/footer.php'; ?>

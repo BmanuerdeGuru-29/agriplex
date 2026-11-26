@@ -62,7 +62,7 @@ function amounts_equal(float $a, float $b): bool
 
 function find_payment_for_order(int $orderId): ?array
 {
-    $s = db()->prepare("SELECT * FROM payments WHERE order_id = ? AND status <> 'failed' ORDER BY id DESC LIMIT 1");
+    $s = db()->prepare("SELECT * FROM payments WHERE order_id = ? AND purpose = 'order' AND status <> 'failed' ORDER BY id DESC LIMIT 1");
     $s->execute([$orderId]);
     return $s->fetch() ?: null;
 }
@@ -111,6 +111,24 @@ function start_escrow_payment(array $order, array $buyer, string $deliveryAddres
     if ($order['status'] !== 'agreed' || (int) $order['buyer_id'] !== (int) $buyer['id']) {
         return ['This order cannot be paid right now.', null];
     }
+    $deliveryAddress = trim($deliveryAddress) !== '' ? trim($deliveryAddress) : (string) $order['delivery_address'];
+    if ($deliveryAddress === '') {
+        return ['Enter a delivery address before paying.', null];
+    }
+    db()->prepare('UPDATE orders SET delivery_address = ? WHERE id = ?')
+        ->execute([mb_substr($deliveryAddress, 0, 500), $order['id']]);
+
+    return begin_payment($order, $buyer, 'order', null,
+        round((float) $order['total_amount'] + (float) $order['platform_fee'], 2), (float) $order['platform_fee'], $method, $phone);
+}
+
+/**
+ * Create a payment record and start it at the gateway. Shared by goods
+ * payments ('order') and delivery payments ('transport', with $jobId).
+ * Returns [error|null, redirectUrl|null].
+ */
+function begin_payment(array $order, array $buyer, string $purpose, ?int $jobId, float $amount, float $fee, string $method, string $phone): array
+{
     if (!array_key_exists($method, payment_methods())) {
         return ['Choose a payment method.', null];
     }
@@ -121,25 +139,21 @@ function start_escrow_payment(array $order, array $buyer, string $deliveryAddres
             return ['Enter the ' . payment_methods()[$method] . ' number to charge, e.g. 0771234567.', null];
         }
     }
-    $deliveryAddress = trim($deliveryAddress) !== '' ? trim($deliveryAddress) : (string) $order['delivery_address'];
-    if ($deliveryAddress === '') {
-        return ['Enter a delivery address before paying.', null];
-    }
-    db()->prepare('UPDATE orders SET delivery_address = ? WHERE id = ?')
-        ->execute([mb_substr($deliveryAddress, 0, 500), $order['id']]);
 
-    $s = db()->prepare("SELECT * FROM payments WHERE order_id = ? AND status IN ('created', 'held') ORDER BY id DESC LIMIT 1");
-    $s->execute([$order['id']]);
+    $s = db()->prepare(
+        "SELECT * FROM payments WHERE order_id = ? AND purpose = ? AND delivery_job_id <=> ? AND status IN ('created', 'held') ORDER BY id DESC LIMIT 1"
+    );
+    $s->execute([$order['id'], $purpose, $jobId]);
     $existing = $s->fetch() ?: null;
     if ($existing && $existing['status'] === 'held') {
-        return ['This order is already paid.', null];
+        return ['This is already paid.', null];
     }
     if ($existing) {
         // Check whether the earlier attempt went through before starting another.
         refresh_payment_status($existing);
         $existing = find_payment_by_ref($existing['provider_ref']);
         if ($existing['status'] === 'held') {
-            return ['This order is already paid.', null];
+            return ['This is already paid.', null];
         }
         if ($existing['status'] === 'created') {
             // Abandon the unfinished attempt locally. If it still completes, the
@@ -151,14 +165,15 @@ function start_escrow_payment(array $order, array $buyer, string $deliveryAddres
 
     $gw = gateway();
     $payment = [
-        'provider_ref' => 'AGX' . $order['id'] . '-' . strtoupper(bin2hex(random_bytes(3))),
-        'amount'       => round((float) $order['total_amount'] + (float) $order['platform_fee'], 2),
+        'provider_ref' => ($purpose === 'transport' ? 'AGT' . $jobId : 'AGX' . $order['id']) . '-' . strtoupper(bin2hex(random_bytes(3))),
+        'amount'       => round($amount, 2),
         'method'       => $method,
         'phone'        => $phoneNorm,
     ];
     db()->prepare(
-        'INSERT INTO payments (order_id, provider, provider_ref, method, phone, amount, fee_amount, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([$order['id'], $gw->name(), $payment['provider_ref'], $method, $phoneNorm, $payment['amount'], $order['platform_fee'], config('payments.currency_code')]);
+        'INSERT INTO payments (order_id, purpose, delivery_job_id, provider, provider_ref, method, phone, amount, fee_amount, currency)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$order['id'], $purpose, $jobId, $gw->name(), $payment['provider_ref'], $method, $phoneNorm, $payment['amount'], round($fee, 2), config('payments.currency_code')]);
     $paymentId = (int) db()->lastInsertId();
 
     $result = $gw->initiate($payment, $order, $buyer);
@@ -242,9 +257,12 @@ function apply_payment_event(array $event): string
                 $payment['status'] = 'held';
                 refund_payment_locked($payment, $order, (float) $event['amount'], 'Captured amount did not match the order');
                 $note = 'amount mismatch (expected ' . $payment['amount'] . ', got ' . $event['amount'] . '); refund queued';
+            } elseif ($payment['purpose'] === 'transport') {
+                $order = lock_order((int) $payment['order_id']);
+                $note = apply_transport_payment_locked($payment, $order);
             } else {
                 $order = lock_order((int) $payment['order_id']);
-                $otherHeld = $pdo->prepare("SELECT COUNT(*) FROM payments WHERE order_id = ? AND status = 'held' AND id <> ?");
+                $otherHeld = $pdo->prepare("SELECT COUNT(*) FROM payments WHERE order_id = ? AND purpose = 'order' AND status = 'held' AND id <> ?");
                 $otherHeld->execute([$order['id'], $payment['id']]);
 
                 if ($order['status'] === 'agreed' && !(int) $otherHeld->fetchColumn()) {
@@ -303,7 +321,7 @@ function method_label(string $method): string
  */
 function settle_escrow_locked(array $order, string $mode, float $refundAmount = 0.0): ?string
 {
-    $p = db()->prepare("SELECT * FROM payments WHERE order_id = ? AND status = 'held' FOR UPDATE");
+    $p = db()->prepare("SELECT * FROM payments WHERE order_id = ? AND purpose = 'order' AND status = 'held' FOR UPDATE");
     $p->execute([$order['id']]);
     $payment = $p->fetch();
     if (!$payment) {
@@ -353,7 +371,11 @@ function refund_payment_locked(array $payment, array $order, float $amount, stri
  */
 function create_payout(array $payment, array $order, string $type, float $amount, string $note): ?string
 {
-    $recipientId = (int) ($type === 'seller_payout' ? $order['seller_id'] : $order['buyer_id']);
+    $recipientId = (int) match ($type) {
+        'seller_payout'      => $order['seller_id'],
+        'transporter_payout' => $order['transporter_id'],
+        default              => $order['buyer_id'],
+    };
     $u = db()->prepare('SELECT name, payout_method, payout_account, payout_name FROM users WHERE id = ?');
     $u->execute([$recipientId]);
     $user = $u->fetch();
@@ -433,7 +455,8 @@ function auto_confirm_due_orders(): int
         $pdo->beginTransaction();
         try {
             $order = lock_order((int) $id);
-            if ($order['status'] !== 'delivered' || settle_escrow_locked($order, 'release') !== null) {
+            if ($order['status'] !== 'delivered' || settle_escrow_locked($order, 'release') !== null
+                || settle_transport_locked($order, 'release') !== null) {
                 $pdo->rollBack();
                 continue;
             }

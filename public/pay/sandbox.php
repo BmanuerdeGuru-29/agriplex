@@ -43,6 +43,9 @@ if (is_post()) {
     } else {
         flash('error', 'The payment did not go through. You can try again.');
     }
+    if ($payment['purpose'] === 'transport') {
+        redirect('/job.php', ['id' => $payment['delivery_job_id']]);
+    }
     redirect('/order.php', ['id' => $payment['order_id']]);
 }
 

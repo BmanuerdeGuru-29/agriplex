@@ -35,6 +35,7 @@ require __DIR__ . '/auth.php';
 require __DIR__ . '/marketplace.php';
 require __DIR__ . '/escrow.php';
 require __DIR__ . '/trust.php';
+require __DIR__ . '/transport.php';
 
 function config(string $key, $default = null)
 {

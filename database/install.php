@@ -13,7 +13,8 @@
  *   farmer@agriplex.test       farmer (co-operative)
  *   farmer2@agriplex.test      farmer
  *   buyer@agriplex.test        buyer
- *   transporter@agriplex.test  transporter
+ *   transporter@agriplex.test  transporter (5 t truck)
+ *   transporter2@agriplex.test transporter (refrigerated)
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -65,6 +66,7 @@ $users = [
     ['farmer',      'Rudo Chikore',   null,                               'farmer2@agriplex.test',     '0710000003', 'Nyanga',   'Manicaland',         'onemoney','0710000003', 'Rudo Chikore'],
     ['buyer',       'Farai Ndlovu',   'Harare Fresh Produce Traders',     'buyer@agriplex.test',       '0770000004', 'Harare',   'Harare',             'ecocash', '0770000004', 'Farai Ndlovu'],
     ['transporter', 'Tinashe Banda',  'Banda Haulage',                    'transporter@agriplex.test', '0780000005', 'Marondera','Mashonaland East',   'ecocash', '0780000005', 'Tinashe Banda'],
+    ['transporter', 'Nyasha Dube',    'ColdLink Logistics',               'transporter2@agriplex.test','0770000006', 'Mutare',   'Manicaland',         'bank',    '1234567890', 'ColdLink Logistics, CBZ Mutare'],
 ];
 $insUser = $pdo->prepare(
     'INSERT INTO users (role, name, organization, email, phone, password_hash, district, state, payout_method, payout_account, payout_name)
@@ -75,6 +77,13 @@ foreach ($users as $u) {
     $insUser->execute([$u[0], $u[1], $u[2], $u[3], $u[4], $hash, $u[5], $u[6], $u[7], $u[8], $u[9]]);
     $ids[$u[3]] = (int) $pdo->lastInsertId();
 }
+
+// Transporter vehicles and the provinces they cover.
+$insProfile = $pdo->prepare(
+    'INSERT INTO transporter_profiles (user_id, vehicle_type, capacity_kg, refrigerated, plate_number, service_provinces) VALUES (?, ?, ?, ?, ?, ?)'
+);
+$insProfile->execute([$ids['transporter@agriplex.test'], 'truck_small', 5000, 0, 'AEZ 1234', 'Harare,Mashonaland East,Manicaland']);
+$insProfile->execute([$ids['transporter2@agriplex.test'], 'refrigerated', 8000, 1, 'AFB 5678', 'Manicaland,Harare,Mashonaland East,Masvingo']);
 
 $crop = fn (string $n): int => (int) $pdo->query('SELECT id FROM crops WHERE name = ' . $pdo->quote($n))->fetchColumn();
 

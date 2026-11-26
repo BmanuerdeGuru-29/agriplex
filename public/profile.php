@@ -13,6 +13,14 @@ $form = [
     'payout_account' => (string) $me['payout_account'],
     'payout_name'    => (string) $me['payout_name'],
 ];
+$tprof = $me['role'] === 'transporter' ? transporter_profile((int) $me['id']) : null;
+$vehicle = [
+    'vehicle_type' => $tprof['vehicle_type'] ?? '',
+    'capacity_kg'  => (string) ($tprof['capacity_kg'] ?? ''),
+    'refrigerated' => (bool) ($tprof['refrigerated'] ?? false),
+    'plate_number' => $tprof['plate_number'] ?? '',
+    'provinces'    => $tprof['provinces'] ?? [],
+];
 
 if (is_post()) {
     csrf_check();
@@ -49,6 +57,21 @@ if (is_post()) {
         }
         if (mb_strlen($form['payout_name']) < 2) {
             $errors[] = 'Enter the name the wallet is registered to, so payouts can be checked before sending.';
+        }
+    }
+
+    if ($me['role'] === 'transporter') {
+        $vehicle = [
+            'vehicle_type' => input('vehicle_type'),
+            'capacity_kg'  => input('capacity_kg'),
+            'refrigerated' => !empty($_POST['refrigerated']),
+            'plate_number' => input('plate_number'),
+            'provinces'    => array_values(array_filter((array) ($_POST['provinces'] ?? []), 'is_string')),
+        ];
+        $cap = filter_var($vehicle['capacity_kg'], FILTER_VALIDATE_INT);
+        if ($err = save_transporter_profile((int) $me['id'], $vehicle['vehicle_type'], $cap === false ? null : $cap,
+                $vehicle['refrigerated'], $vehicle['plate_number'], $vehicle['provinces'])) {
+            $errors[] = $err;
         }
     }
 
@@ -96,12 +119,41 @@ require __DIR__ . '/../includes/header.php';
             </label>
         </div>
 
+        <?php if ($me['role'] === 'transporter'): ?>
+            <h2>Vehicle and coverage</h2>
+            <div class="grid-3">
+                <label>Vehicle type
+                    <select name="vehicle_type" required>
+                        <option value="">Choose…</option>
+                        <?php foreach (VEHICLE_TYPES as $v => $label): ?>
+                            <option value="<?= e($v) ?>" <?= $vehicle['vehicle_type'] === $v ? 'selected' : '' ?>><?= e($label) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label>Load capacity (kg)
+                    <input type="number" name="capacity_kg" min="100" max="60000" step="1" value="<?= e($vehicle['capacity_kg']) ?>" required>
+                </label>
+                <label>Plate number <span class="muted">(optional)</span>
+                    <input type="text" name="plate_number" maxlength="20" value="<?= e($vehicle['plate_number']) ?>">
+                </label>
+            </div>
+            <label class="radio-row"><input type="checkbox" name="refrigerated" value="1" <?= $vehicle['refrigerated'] ? 'checked' : '' ?>> Refrigerated / cold-chain vehicle</label>
+            <fieldset>
+                <legend>Provinces you serve</legend>
+                <div class="province-grid">
+                    <?php foreach (ZW_PROVINCES as $p): ?>
+                        <label class="radio-row"><input type="checkbox" name="provinces[]" value="<?= e($p) ?>" <?= in_array($p, $vehicle['provinces'], true) ? 'checked' : '' ?>> <?= e($p) ?></label>
+                    <?php endforeach; ?>
+                </div>
+            </fieldset>
+        <?php endif; ?>
+
         <?php if ($me['role'] !== 'admin'): ?>
             <h2>Payout details</h2>
             <p class="muted small">
                 <?= $me['role'] === 'buyer'
                     ? 'Used for refunds when you paid by card or Paynow checkout. Mobile money payments are refunded to the number that paid.'
-                    : 'Where Agriplex sends your money once a buyer confirms delivery.' ?>
+                    : ($me['role'] === 'transporter' ? 'Where Agriplex sends your trip payments once the buyer confirms delivery.' : 'Where Agriplex sends your money once a buyer confirms delivery.') ?>
             </p>
             <div class="grid-3">
                 <label>Method

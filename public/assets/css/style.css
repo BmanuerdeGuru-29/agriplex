@@ -287,3 +287,15 @@ a.stat-card:hover { border-color: var(--green-600); }
 .badge-payout_pending { background: #fff0c2; color: #7a4f0d; }
 .badge-payout_paid { background: var(--green-100); color: var(--green-900); }
 .badge-payout_failed { background: var(--red-100); color: var(--red-600); }
+
+/* Transport */
+.badge-job_open, .badge-bid_active { background: var(--blue-100); color: var(--blue-600); }
+.badge-job_awaiting_payment { background: #fff0c2; color: #7a4f0d; }
+.badge-job_assigned, .badge-job_picked_up, .badge-job_delivered { background: var(--blue-100); color: var(--blue-600); }
+.badge-job_completed, .badge-bid_accepted { background: var(--green-100); color: var(--green-900); }
+.badge-job_cancelled, .badge-bid_rejected, .badge-bid_withdrawn { background: #eef1ef; color: var(--muted); }
+.transport-box { margin: 1rem 0; border: 1px solid #c7d8f3; border-radius: 8px; padding: .6rem .8rem; background: #f5f8fe; }
+.transport-box summary { cursor: pointer; font-weight: 600; color: var(--blue-600); }
+.transport-box form { margin-top: .75rem; }
+.province-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .1rem .75rem; }
+.contacts { border-top: 1px solid var(--line); padding-top: .75rem; }

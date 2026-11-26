@@ -30,6 +30,10 @@ if ($payment['status'] === 'created') {
 }
 
 if ($payment['status'] === 'held') {
+    if ($payment['purpose'] === 'transport') {
+        flash('success', 'Transport fee received: ' . money($payment['amount']) . '. Your transporter is booked and is paid after delivery.');
+        redirect('/job.php', ['id' => $payment['delivery_job_id']]);
+    }
     flash('success', 'Payment received: ' . money($payment['amount']) . '. Agriplex is holding it until you confirm delivery.');
     redirect('/order.php', ['id' => $order['id']]);
 }
@@ -81,6 +85,6 @@ require __DIR__ . '/../../includes/header.php';
         <div class="flash flash-error">The payment did not go through. No money has been taken. You can try again from the order page.</div>
     <?php endif; ?>
 
-    <p><a href="<?= e(url('/order.php', ['id' => $order['id']])) ?>">← Back to order</a></p>
+    <p><a href="<?= e($payment['purpose'] === 'transport' ? url('/job.php', ['id' => $payment['delivery_job_id']]) : url('/order.php', ['id' => $order['id']])) ?>">← Back</a></p>
 </section>
 <?php require __DIR__ . '/../../includes/footer.php'; ?>

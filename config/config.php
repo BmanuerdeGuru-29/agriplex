@@ -64,6 +64,12 @@ $config = [
         'failed_statuses' => ['cancelled', 'failed', 'disputed', 'refunded'],
     ],
 
+    // Transport marketplace: Agriplex adds this margin to the accepted bid.
+    'transport' => [
+        'margin_percent' => 10.0,
+        'photo_dir'      => __DIR__ . '/../storage/deliveries', // private proof-of-delivery photos
+    ],
+
     'storage' => [
         // Private files (dispute evidence). Kept outside public/ and served with access checks.
         'dispute_dir' => __DIR__ . '/../storage/disputes',

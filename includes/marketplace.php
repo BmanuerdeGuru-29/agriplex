@@ -347,6 +347,12 @@ function perform_order_action(array $order, array $user, string $action, string 
         || !in_array($action, allowed_order_actions($order, $user), true)) {
         return 'That action is not allowed for this order.';
     }
+    if (in_array($action, ['dispatch', 'mark_delivered'], true)) {
+        $job = active_job_for_order((int) $order['id']);
+        if ($job && in_array($job['status'], ['awaiting_payment', 'assigned', 'picked_up', 'delivered'], true)) {
+            return 'An Agriplex transporter is handling this delivery, so collection and delivery are updated by the transporter.';
+        }
+    }
 
     $pdo = db();
     $pdo->beginTransaction();
@@ -366,16 +372,13 @@ function perform_order_action(array $order, array $user, string $action, string 
                 break;
 
             case 'mark_delivered':
-                $to = 'delivered';
-                $hours = (int) config('payments.auto_confirm_hours');
-                $pdo->prepare("UPDATE orders SET delivered_at = NOW(), auto_confirm_at = NOW() + INTERVAL $hours HOUR WHERE id = ?")
-                    ->execute([$current['id']]);
-                $note = trim($note . ' Buyer has ' . $hours . ' hours to confirm or raise a dispute.');
-                break;
+                mark_order_delivered_locked($current, (int) $user['id'], $note);
+                $pdo->commit();
+                return null;
 
             case 'confirm':
                 $to = 'settled';
-                if ($err = settle_escrow_locked($current, 'release')) {
+                if (($err = settle_escrow_locked($current, 'release')) || ($err = settle_transport_locked($current, 'release'))) {
                     $pdo->rollBack();
                     return $err;
                 }
@@ -393,6 +396,10 @@ function perform_order_action(array $order, array $user, string $action, string 
                     }
                     $note = trim('Full refund issued to buyer. ' . $note);
                 }
+                if ($err = settle_transport_locked($current, 'refund')) {
+                    $pdo->rollBack();
+                    return $err;
+                }
                 // An unfinished checkout is left as 'created': if the buyer still
                 // completes it, apply_payment_event() refunds the money automatically.
                 restore_listing_quantity($current);
@@ -407,6 +414,19 @@ function perform_order_action(array $order, array $user, string $action, string 
         $pdo->rollBack();
         throw $e;
     }
+}
+
+/**
+ * Move an in-transit order to delivered and start the buyer's confirmation
+ * window. Caller holds the order lock inside a transaction.
+ */
+function mark_order_delivered_locked(array $order, int $userId, string $note = ''): void
+{
+    $hours = (int) config('payments.auto_confirm_hours');
+    db()->prepare("UPDATE orders SET status = 'delivered', delivered_at = NOW(), auto_confirm_at = NOW() + INTERVAL $hours HOUR WHERE id = ?")
+        ->execute([$order['id']]);
+    log_order_status((int) $order['id'], $order['status'], 'delivered', $userId,
+        trim($note . ' Buyer has ' . $hours . ' hours to confirm or raise a dispute.'));
 }
 
 /** Return an order's quantity to its listing (on cancellation). */
