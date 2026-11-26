@@ -122,5 +122,22 @@ foreach (require __DIR__ . '/demo_articles.php' as $i => $a) {
     $insArticle->execute([$a['slug'], $a['title'], $a['category'], $a['summary'], $a['body'], $ids['admin@agriplex.test'], $i]);
 }
 
+// Fictional demo partners (replace with real, signed partners before launch).
+$insPartner = $pdo->prepare(
+    'INSERT INTO partners (name, type, description, products, website, contact_email, provinces, audience, commission_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+);
+foreach ([
+    ['Harvest Credit (demo)', 'lender', 'Seasonal input loans for smallholders and co-operatives, repaid after harvest.', 'Input loans, seasonal working capital',
+     'https://example.com/harvest-credit', 'loans@example.com', null, 'farmer', '1% of approved loan value'],
+    ['TradeFlow Finance (demo)', 'lender', 'Invoice and stock financing for produce traders and retailers.', 'Invoice financing, stock financing',
+     'https://example.com/tradeflow', 'apply@example.com', 'Harare,Bulawayo,Manicaland,Mashonaland East', 'buyer', 'US$15 per approved application'],
+    ['GreenLeaf Agro Supplies (demo)', 'input_supplier', 'Agro-dealer with certified seed, fertiliser and registered crop protection products, plus free advice at the counter.',
+     'Seed, fertiliser, crop protection', 'https://example.com/greenleaf', null, 'Mashonaland East,Harare,Manicaland', 'farmer', '5% of referred sales'],
+    ['Highveld Seed & Spray (demo)', 'input_supplier', 'Seed and spraying equipment, with delivery to rural service centres.',
+     'Seed, sprayers, protective gear', 'https://example.com/highveld', null, null, 'farmer', 'Flat monthly sponsorship'],
+] as $pr) {
+    $insPartner->execute($pr);
+}
+
 echo 'Loaded ' . count($users) . ' users and ' . count($listings) . " listings.\n";
 echo "Demo password for every account: Agriplex@123\n";

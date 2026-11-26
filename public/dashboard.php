@@ -188,7 +188,13 @@ require __DIR__ . '/../includes/header.php';
     <div>
         <h1><?= e(t('dash.hello', ['name' => $me['name']])) ?></h1>
         <p class="muted"><?= e($me['organization'] ?: (ROLES[$me['role']] ?? 'Field agent')) ?> · <?= e($me['district']) ?>, <?= e($me['state']) ?></p>
-        <p class="small"><?= reputation_html($id) ?></p>
+        <p class="small"><?= reputation_html($id) ?>
+            <?php if (in_array($me['role'], ['farmer', 'buyer'], true)): ?>
+                <?php $myPlan = active_plan($id); ?>
+                · <?= $myPlan ? '<span class="badge badge-plan">' . e($myPlan['name']) . '</span>' : '<a href="' . e(url('/plans.php')) . '">Upgrade</a>' ?>
+                · <a href="<?= e(url('/finance.php')) ?>">Finance</a>
+            <?php endif; ?>
+        </p>
     </div>
     <?php if ($me['role'] === 'agent'): ?>
         <a class="btn" href="<?= e(url('/agent/farmers.php')) ?>">Register a farmer</a>

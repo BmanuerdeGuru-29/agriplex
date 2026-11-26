@@ -50,9 +50,10 @@ function payment_methods(): array
     return ['web' => 'Paynow checkout (card, Zimswitch, mobile money)'] + (array) config('payments.mobile_methods');
 }
 
-function platform_fee_for(float $goodsTotal): float
+/** Buyer-side platform fee; subscribed buyers may have a lower rate (see plans). */
+function platform_fee_for(float $goodsTotal, ?int $buyerId = null): float
 {
-    return round($goodsTotal * (float) config('payments.buyer_fee_percent') / 100, 2);
+    return round($goodsTotal * buyer_fee_percent_for($buyerId) / 100, 2);
 }
 
 function amounts_equal(float $a, float $b): bool
@@ -127,7 +128,7 @@ function start_escrow_payment(array $order, array $buyer, string $deliveryAddres
  * payments ('order') and delivery payments ('transport', with $jobId).
  * Returns [error|null, redirectUrl|null].
  */
-function begin_payment(array $order, array $buyer, string $purpose, ?int $jobId, float $amount, float $fee, string $method, string $phone): array
+function begin_payment(array $order, array $buyer, string $purpose, ?int $jobId, float $amount, float $fee, string $method, string $phone, ?int $subscriptionId = null): array
 {
     if (!array_key_exists($method, payment_methods())) {
         return ['Choose a payment method.', null];
@@ -141,9 +142,10 @@ function begin_payment(array $order, array $buyer, string $purpose, ?int $jobId,
     }
 
     $s = db()->prepare(
-        "SELECT * FROM payments WHERE order_id = ? AND purpose = ? AND delivery_job_id <=> ? AND status IN ('created', 'held') ORDER BY id DESC LIMIT 1"
+        "SELECT * FROM payments WHERE order_id <=> ? AND purpose = ? AND delivery_job_id <=> ? AND subscription_id <=> ?
+           AND status IN ('created', 'held') ORDER BY id DESC LIMIT 1"
     );
-    $s->execute([$order['id'], $purpose, $jobId]);
+    $s->execute([$order['id'] ?? null, $purpose, $jobId, $subscriptionId]);
     $existing = $s->fetch() ?: null;
     if ($existing && $existing['status'] === 'held') {
         return ['This is already paid.', null];
@@ -165,15 +167,19 @@ function begin_payment(array $order, array $buyer, string $purpose, ?int $jobId,
 
     $gw = gateway();
     $payment = [
-        'provider_ref' => ($purpose === 'transport' ? 'AGT' . $jobId : 'AGX' . $order['id']) . '-' . strtoupper(bin2hex(random_bytes(3))),
+        'provider_ref' => match ($purpose) {
+            'transport'    => 'AGT' . $jobId,
+            'subscription' => 'AGS' . $subscriptionId,
+            default        => 'AGX' . $order['id'],
+        } . '-' . strtoupper(bin2hex(random_bytes(3))),
         'amount'       => round($amount, 2),
         'method'       => $method,
         'phone'        => $phoneNorm,
     ];
     db()->prepare(
-        'INSERT INTO payments (order_id, purpose, delivery_job_id, provider, provider_ref, method, phone, amount, fee_amount, currency)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([$order['id'], $purpose, $jobId, $gw->name(), $payment['provider_ref'], $method, $phoneNorm, $payment['amount'], round($fee, 2), config('payments.currency_code')]);
+        'INSERT INTO payments (order_id, purpose, delivery_job_id, subscription_id, payer_id, provider, provider_ref, method, phone, amount, fee_amount, currency)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$order['id'] ?? null, $purpose, $jobId, $subscriptionId, $buyer['id'], $gw->name(), $payment['provider_ref'], $method, $phoneNorm, $payment['amount'], round($fee, 2), config('payments.currency_code')]);
     $paymentId = (int) db()->lastInsertId();
 
     $result = $gw->initiate($payment, $order, $buyer);
@@ -252,6 +258,8 @@ function apply_payment_event(array $event): string
             // for this order or refunded; it is never silently ignored.
             if (!in_array($payment['status'], ['created', 'failed'], true)) {
                 $note = 'payment already ' . $payment['status'];
+            } elseif ($payment['purpose'] === 'subscription') {
+                $note = apply_subscription_payment_locked($payment, (float) $event['amount']);
             } elseif (!amounts_equal((float) $event['amount'], (float) $payment['amount'])) {
                 $order = lock_order((int) $payment['order_id']);
                 $payment['status'] = 'held';

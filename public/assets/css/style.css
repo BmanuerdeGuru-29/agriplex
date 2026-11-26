@@ -331,3 +331,19 @@ a.stat-card:hover { border-color: var(--green-600); }
 .article-body { max-width: 760px; }
 .article-body h2 { margin-top: 1.5rem; }
 .article-body li { margin-bottom: .35rem; }
+
+/* Phase 6: plans, partners, sponsorship */
+.plan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.plan-card ul { padding-left: 1.1rem; }
+.plan-current { border-color: var(--green-600); box-shadow: 0 0 0 2px var(--green-100); }
+.tag-featured { background: #fff0c2; border-color: #f5dfa8; color: #7a4f0d; }
+.badge-plan { background: var(--green-700); color: #fff; }
+.badge-sponsored { background: #eef1ef; color: var(--muted); font-weight: 600; }
+.sponsor-label { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: .3rem; }
+.partner-box { background: #fafbfa; }
+.partner-list { padding-left: 1rem; margin-top: 1rem; }
+.consent { font-size: .85rem; align-items: flex-start; }
+.consent input { margin-top: .2rem; }
+.badge-ref_new, .badge-ref_sent, .badge-ref_contacted { background: var(--blue-100); color: var(--blue-600); }
+.badge-ref_approved { background: var(--green-100); color: var(--green-900); }
+.badge-ref_declined, .badge-ref_withdrawn { background: #eef1ef; color: var(--muted); }

@@ -25,6 +25,7 @@ require __DIR__ . '/../includes/header.php';
             <article class="card article-card">
                 <span class="tag"><?= e(ARTICLE_CATEGORIES[$a['category']]) ?></span>
                 <?php if ($a['language'] !== 'en'): ?><span class="tag"><?= e(LANGUAGES[$a['language']]) ?></span><?php endif; ?>
+                <?php if ($a['sponsor_name']): ?><span class="badge badge-sponsored">Sponsored by <?= e($a['sponsor_name']) ?></span><?php endif; ?>
                 <h2><a href="<?= e(url('/article.php', ['slug' => $a['slug']])) ?>"><?= e($a['title']) ?></a></h2>
                 <p class="muted"><?= e($a['summary']) ?></p>
                 <p class="muted small"><?= e(fmt_date($a['published_at'])) ?></p>

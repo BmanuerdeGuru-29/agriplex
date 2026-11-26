@@ -47,7 +47,7 @@ if (($max = parse_amount($f['max_price'])) !== null) {
     $params[] = $max;
 }
 
-$order = match ($f['sort']) {
+$order = '(l.featured_until IS NOT NULL AND l.featured_until > NOW()) DESC, ' . match ($f['sort']) {
     'price_asc'  => 'l.price_per_unit ASC',
     'price_desc' => 'l.price_per_unit DESC',
     'quantity'   => 'l.quantity_available DESC',

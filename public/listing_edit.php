@@ -130,6 +130,7 @@ if (is_post()) {
             if ($photo) {
                 ai_grade_listing_photo($newId, $photo, (int) $form['crop_id'], (int) $me['id']);
             }
+            notify_saved_search_matches($newId);
             flash('success', 'Your listing is live on the marketplace.');
             redirect('/listing.php', ['id' => $newId]);
         }

@@ -85,5 +85,9 @@ return [
     'n.bid_accepted'     => 'Your bid on delivery job #{job} was accepted. Wait for payment before collecting.',
     'n.job_assigned'     => 'Delivery job #{job} is paid. Collect from {pickup}.',
     'n.collected'        => 'Your order #{order} has been collected by the transporter.',
+    'n.subscription_active'   => 'Your {plan} plan is active until {date}. Thank you!',
+    'n.subscription_expiring' => 'Your {plan} plan ends on {date}. Renew to keep its benefits.',
+    'n.saved_search_match'    => 'New listing: "{listing}" at {price} in {place}.',
+    'n.referral_update'       => 'Your finance application to {partner} is now: {status}.',
     'n.welcome_agent'    => 'Welcome to Agriplex, {name}. Log in with your phone number {phone}.',
 ];

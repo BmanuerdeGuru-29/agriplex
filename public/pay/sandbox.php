@@ -9,16 +9,16 @@ if (config('payments.provider') !== 'sandbox') {
     abort(404, 'Not found.');
 }
 
-$me  = require_login('buyer');
+$me  = require_login('buyer', 'farmer', 'transporter');
 $ref = query('ref');
 $s = db()->prepare(
-    'SELECT p.*, o.buyer_id, o.status AS order_status, l.title
-     FROM payments p JOIN orders o ON o.id = p.order_id JOIN listings l ON l.id = o.listing_id
-     WHERE p.provider = ? AND p.provider_ref = ?'
+    "SELECT p.*, o.buyer_id, o.status AS order_status, COALESCE(l.title, 'Agriplex plan') AS title
+     FROM payments p LEFT JOIN orders o ON o.id = p.order_id LEFT JOIN listings l ON l.id = o.listing_id
+     WHERE p.provider = ? AND p.provider_ref = ?"
 );
 $s->execute(['sandbox', $ref]);
 $payment = $s->fetch();
-if (!$payment || (int) $payment['buyer_id'] !== (int) $me['id']) {
+if (!$payment || (int) ($payment['payer_id'] ?? $payment['buyer_id']) !== (int) $me['id']) {
     abort(404, 'Payment not found.');
 }
 if ($payment['status'] !== 'created') {
@@ -46,6 +46,9 @@ if (is_post()) {
     if ($payment['purpose'] === 'transport') {
         redirect('/job.php', ['id' => $payment['delivery_job_id']]);
     }
+    if ($payment['purpose'] === 'subscription') {
+        redirect('/plans.php');
+    }
     redirect('/order.php', ['id' => $payment['order_id']]);
 }
 
@@ -56,7 +59,7 @@ require __DIR__ . '/../../includes/header.php';
     <p class="sandbox-banner">SANDBOX — no real money is charged</p>
     <h1>Paynow checkout (simulated)</h1>
     <dl class="facts">
-        <dt>Order</dt><dd>#<?= e($payment['order_id']) ?> · <?= e($payment['title']) ?></dd>
+        <dt>For</dt><dd><?= $payment['order_id'] ? '#' . e($payment['order_id']) . ' · ' : '' ?><?= e($payment['title']) ?></dd>
         <dt>Amount</dt><dd><strong><?= e(money($payment['amount'])) ?></strong></dd>
         <dt>Reference</dt><dd class="small"><?= e($payment['provider_ref']) ?></dd>
     </dl>
@@ -66,6 +69,6 @@ require __DIR__ . '/../../includes/header.php';
         <button class="btn" name="outcome" value="success" type="submit">Simulate successful payment</button>
         <button class="btn btn-danger-outline" name="outcome" value="fail" type="submit">Simulate failure</button>
     </form>
-    <p><a href="<?= e(url('/order.php', ['id' => $payment['order_id']])) ?>">← Back to order</a></p>
+    <p><a href="<?= e($payment['order_id'] ? url('/order.php', ['id' => $payment['order_id']]) : url('/plans.php')) ?>">← Back</a></p>
 </section>
 <?php require __DIR__ . '/../../includes/footer.php'; ?>

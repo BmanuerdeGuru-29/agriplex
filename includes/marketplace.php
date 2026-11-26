@@ -278,7 +278,7 @@ function accept_offer(array $neg, array $user): array
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $n['id'], $listing['id'], $n['buyer_id'], $n['seller_id'],
-            $offer['quantity'], $listing['unit'], $offer['price_per_unit'], $offer['quality_grade'], $total, platform_fee_for($total),
+            $offer['quantity'], $listing['unit'], $offer['price_per_unit'], $offer['quality_grade'], $total, platform_fee_for($total, (int) $n['buyer_id']),
         ]);
         $orderId = (int) $pdo->lastInsertId();
 

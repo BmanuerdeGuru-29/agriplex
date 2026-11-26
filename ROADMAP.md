@@ -84,11 +84,14 @@ Goal: work for farmers with low literacy, no email and limited connectivity.
 
 Goal: stack several modest revenue lines.
 
-- [ ] Buyer-side fee on completed trades (about 1–5%)
-- [ ] Paid tiers for co-operatives, traders and agribusiness buyers
-- [ ] Referral integrations with partner lenders (input loans, invoice financing) using on-platform sales history
-- [ ] Input-seller referrals linked from disease analysis results
-- [ ] Sponsored content from input companies
+- [x] Buyer-side fee on completed trades (2% by default, 1% on Buyer Business)
+- [x] Paid plans billed through Paynow (30 days, no auto-renew, reminder 3 days before): **Co-op Pro** (featured listings, sales reports) and **Buyer Business** (lower fee, new-listing alerts, purchase reports)
+- [x] Finance referrals: farmers (input loans) and buyers (invoice/stock financing) apply to partner lenders using their Agriplex track record, shared only with explicit consent; admins forward applications and record referral fees
+- [x] Input-supplier referrals from crop doctor results, labelled as partners, with click tracking
+- [x] Sponsored articles from partners, always labelled "Sponsored"
+- [x] Admin: partners, referrals and a revenue overview across all lines
+- [ ] Sign real partners (lenders, agro-dealers) and replace the demo partners
+- [ ] Partner portal or API so lenders receive applications directly instead of by email
 - [ ] Explore links with Zimbabwean agricultural marketing bodies and commodity exchanges rather than competing with them
 
 ---

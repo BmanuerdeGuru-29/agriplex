@@ -144,6 +144,26 @@ Transporters are never asked to pay upfront. If the transporter withdraws, the b
   The default `log` driver writes them to `storage/logs/messages.log`. For real delivery set `AGRIPLEX_MESSAGING_DRIVER=twilio` with `AGRIPLEX_TWILIO_SID`, `AGRIPLEX_TWILIO_TOKEN`, `AGRIPLEX_TWILIO_SMS_FROM` and, for WhatsApp, `AGRIPLEX_TWILIO_WHATSAPP_FROM` (a WhatsApp-approved Twilio sender). Failed messages are retried up to three times.
 - **Learn and market prices:** `/learn.php` has free farming advice articles (admins write them under *Admin → Articles*), and `/prices.php` shows average traded and asking prices from real Agriplex orders and listings.
 
+### Plans, finance and partners
+
+- **Plans** (`/plans.php`), paid monthly through Paynow and never auto-renewed (users get a reminder 3 days before the end):
+  - **Co-op Pro** (US$10 / 30 days) for farmers: feature up to 5 listings at the top of the marketplace, and download sales reports as CSV.
+  - **Buyer Business** (US$25 / 30 days) for buyers: a 1% platform fee instead of 2%, up to 10 new-listing alerts, and purchase reports.
+  Prices and features live in the `plans` table.
+- **Finance** (`/finance.php`): farmers and buyers see their Agriplex track record (completed trades, disputes, rating) and can apply to a partner lender. The record is shared only if they tick the consent box, and the exact data shared is stored with the application. Admins forward applications from *Admin → Referrals* and record any referral fee. Agriplex doesn't lend or guarantee approval.
+- **Input suppliers** appear (labelled "Partner") under crop doctor results that find a problem; clicks are tracked through `/go.php`.
+- **Sponsored articles**: admins can mark an article as sponsored by a partner; readers always see "Sponsored by …".
+- *Admin → Partners* manages lenders, suppliers and insurers. The demo install includes four **fictional** partners marked "(demo)" that must be replaced with real, signed partners.
+- The admin overview shows revenue by line: buyer fees, transport margin, plans and referral fees.
+
+Schedule the daily job for plan reminders:
+
+```powershell
+C:\xampp\php\php.exe cron/daily.php
+```
+
+Before launch, check with a lawyer that consent wording and partner data sharing meet Zimbabwe's Cyber and Data Protection Act.
+
 ### AI photo checks
 
 A small Python service grades produce photos and screens crop photos for diseases:
@@ -200,7 +220,7 @@ Before going live, confirm with Paynow: which statuses mean "paid" (set in `payn
 
 ```
 config/        App, database and payment settings (config.local.php overrides)
-cron/          Scheduled jobs (auto-confirm deliveries, send SMS/WhatsApp)
+cron/          Scheduled jobs (auto-confirm deliveries, send SMS/WhatsApp, daily reminders)
 lang/          Interface strings: English, chiShona, isiNdebele
 database/      schema.sql, migrations/, install.php and migrate.php
 includes/      Bootstrap, auth, marketplace, escrow, disputes & ratings, layout

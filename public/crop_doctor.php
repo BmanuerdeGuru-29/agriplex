@@ -77,6 +77,9 @@ require __DIR__ . '/../includes/header.php';
                         <?php foreach ($r['actions'] as $a): ?><li><?= e($a) ?></li><?php endforeach; ?>
                     </ol>
                 <?php endif; ?>
+                <?php if ($r['healthy'] === false): ?>
+                    <?= supplier_box_html($me, 'crop_doctor', 'Where to get treatments and advice') ?>
+                <?php endif; ?>
                 <p class="muted small">
                     Checked by <?= $result['method'] === 'claude' ? 'AI vision' : 'an automatic colour check' ?> with <?= e($result['confidence']) ?> confidence.
                     If the problem spreads fast or affects many plants, contact your local Agritex extension officer.

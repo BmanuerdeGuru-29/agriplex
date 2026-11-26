@@ -49,13 +49,14 @@ function slugify(string $title): string
 function published_articles(?string $category = null, int $limit = 50): array
 {
     $lang = current_language();
-    $where = "status = 'published' AND language IN (?, 'en')";
+    $where = "a.status = 'published' AND a.language IN (?, 'en')";
     $params = [$lang];
     if ($category !== null && array_key_exists($category, ARTICLE_CATEGORIES)) {
-        $where .= ' AND category = ?';
+        $where .= ' AND a.category = ?';
         $params[] = $category;
     }
-    $s = db()->prepare("SELECT * FROM articles WHERE $where ORDER BY (language = ?) DESC, published_at DESC LIMIT " . (int) $limit);
+    $s = db()->prepare("SELECT a.*, p.name AS sponsor_name FROM articles a LEFT JOIN partners p ON p.id = a.sponsor_partner_id
+                        WHERE $where ORDER BY (a.language = ?) DESC, a.published_at DESC LIMIT " . (int) $limit);
     $s->execute(array_merge($params, [$lang]));
     return $s->fetchAll();
 }

@@ -1,7 +1,8 @@
 <?php
 require __DIR__ . '/../includes/bootstrap.php';
 
-$s = db()->prepare('SELECT a.*, u.name AS author_name FROM articles a LEFT JOIN users u ON u.id = a.author_id WHERE a.slug = ?');
+$s = db()->prepare('SELECT a.*, u.name AS author_name, p.name AS sponsor_name, p.website AS sponsor_site, p.id AS sponsor_id
+                    FROM articles a LEFT JOIN users u ON u.id = a.author_id LEFT JOIN partners p ON p.id = a.sponsor_partner_id WHERE a.slug = ?');
 $s->execute([query('slug')]);
 $article = $s->fetch();
 $me = current_user();
@@ -20,6 +21,7 @@ require __DIR__ . '/../includes/header.php';
 <div class="layout-sidebar reverse">
     <article class="card article-body">
         <?php if ($article['status'] !== 'published'): ?><p class="flash flash-info">Draft — only admins can see this.</p><?php endif; ?>
+        <?php if ($article['sponsor_name']): ?><p class="sponsor-label">Sponsored by <?= $article['sponsor_site'] ? '<a href="' . e(url('/go.php', ['p' => $article['sponsor_id'], 'src' => 'article'])) . '" rel="sponsored noopener" target="_blank">' . e($article['sponsor_name']) . '</a>' : e($article['sponsor_name']) ?></p><?php endif; ?>
         <h1><?= e($article['title']) ?></h1>
         <p class="muted small"><?= e(fmt_date($article['published_at'] ?? $article['created_at'])) ?><?= $article['author_name'] ? ' · ' . e($article['author_name']) : '' ?></p>
         <p class="lead"><?= e($article['summary']) ?></p>

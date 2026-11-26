@@ -7,8 +7,8 @@ $status = query('status');
 $valid  = ['created', 'held', 'released', 'refunded', 'split', 'failed'];
 $where  = in_array($status, $valid, true) ? 'p.status = ?' : '1 = 1';
 $stmt = db()->prepare(
-    "SELECT p.*, l.title AS listing_title
-     FROM payments p JOIN orders o ON o.id = p.order_id JOIN listings l ON l.id = o.listing_id
+    "SELECT p.*, COALESCE(l.title, CONCAT('Subscription #', p.subscription_id)) AS listing_title
+     FROM payments p LEFT JOIN orders o ON o.id = p.order_id LEFT JOIN listings l ON l.id = o.listing_id
      WHERE $where ORDER BY p.id DESC LIMIT 200"
 );
 $stmt->execute(in_array($status, $valid, true) ? [$status] : []);
@@ -41,7 +41,7 @@ require __DIR__ . '/nav.php';
         <?php foreach ($payments as $p): ?>
             <tr>
                 <td class="small"><?= e($p['provider_ref']) ?></td>
-                <td><a href="<?= e(url('/order.php', ['id' => $p['order_id']])) ?>">#<?= e($p['order_id']) ?></a><br><span class="muted small"><?= e($p['listing_title']) ?></span></td>
+                <td><?php if ($p['order_id']): ?><a href="<?= e(url('/order.php', ['id' => $p['order_id']])) ?>">#<?= e($p['order_id']) ?></a><br><?php endif; ?><span class="muted small"><?= e($p['listing_title']) ?></span></td>
                 <td><?= e(money($p['amount'])) ?></td>
                 <td><?= e(money($p['fee_amount'])) ?></td>
                 <td><?= e(money($p['released_amount'])) ?></td>

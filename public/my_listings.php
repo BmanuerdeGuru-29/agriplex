@@ -3,6 +3,16 @@ require __DIR__ . '/../includes/bootstrap.php';
 
 $me = require_login('farmer');
 
+if (is_post()) {
+    csrf_check();
+    $listing = find_listing((int) input('listing_id'));
+    $err = $listing ? set_listing_featured($listing, $me, input('action') === 'feature') : 'Listing not found.';
+    flash($err ? 'error' : 'success', $err ?: (input('action') === 'feature' ? 'Listing featured at the top of the marketplace.' : 'Listing no longer featured.'));
+    redirect('/my_listings.php');
+}
+$plan = active_plan((int) $me['id']);
+$canFeature = $plan && (int) $plan['featured_listings'] > 0;
+
 $stmt = db()->prepare(
     "SELECT l.*, c.name AS crop_name,
             (SELECT COUNT(*) FROM negotiations n WHERE n.listing_id = l.id AND n.status = 'open') AS open_offers,
@@ -20,6 +30,9 @@ require __DIR__ . '/../includes/header.php';
     <h1>My listings</h1>
     <a class="btn" href="<?= e(url('/listing_edit.php')) ?>">+ New listing</a>
 </div>
+<?php if (!$canFeature): ?>
+    <p class="muted small">Want more buyers to see your produce? <a href="<?= e(url('/plans.php')) ?>">Co-op Pro</a> lets you feature listings at the top of the marketplace.</p>
+<?php endif; ?>
 
 <?php if ($listings): ?>
     <div class="table-wrap card">
@@ -36,7 +49,17 @@ require __DIR__ . '/../includes/header.php';
                     <td><?= (int) $l['open_offers'] ? '<a href="' . e(url('/negotiations.php')) . '">' . (int) $l['open_offers'] . '</a>' : '0' ?></td>
                     <td><?= (int) $l['order_count'] ?></td>
                     <td><?= status_badge($l['status']) ?></td>
-                    <td><a class="btn btn-small btn-outline" href="<?= e(url('/listing_edit.php', ['id' => $l['id']])) ?>">Edit</a></td>
+                    <td>
+                        <a class="btn btn-small btn-outline" href="<?= e(url('/listing_edit.php', ['id' => $l['id']])) ?>">Edit</a>
+                        <?php $isFeatured = $l['featured_until'] && strtotime($l['featured_until']) > time(); ?>
+                        <?php if ($canFeature && $l['status'] === 'active' || $isFeatured): ?>
+                            <form method="post" class="inline">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="listing_id" value="<?= e($l['id']) ?>">
+                                <button class="btn btn-small <?= $isFeatured ? '' : 'btn-outline' ?>" name="action" value="<?= $isFeatured ? 'unfeature' : 'feature' ?>"><?= $isFeatured ? '★ Featured' : '☆ Feature' ?></button>
+                            </form>
+                        <?php endif; ?>
+                    </td>
                 </tr>
             <?php endforeach; ?>
             </tbody>

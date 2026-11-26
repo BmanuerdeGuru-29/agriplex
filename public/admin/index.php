@@ -69,6 +69,29 @@ require __DIR__ . '/nav.php';
     <div class="stat-card"><span>Transport margin revenue</span><strong><?= e(money($money['transport_revenue'])) ?></strong></div>
 </div>
 
+<?php
+$rev = db()->query(
+    "SELECT
+        (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE purpose = 'subscription' AND status = 'released') AS subscriptions_total,
+        (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE purpose = 'subscription' AND status = 'released' AND closed_at >= NOW() - INTERVAL 30 DAY) AS subscriptions_30d,
+        (SELECT COUNT(DISTINCT user_id) FROM subscriptions WHERE status = 'active' AND starts_at <= NOW() AND ends_at > NOW()) AS subscribers,
+        (SELECT COALESCE(SUM(commission), 0) FROM referrals) AS commissions,
+        (SELECT COUNT(*) FROM referrals WHERE kind = 'finance_application') AS applications,
+        (SELECT COUNT(*) FROM referrals WHERE kind = 'supplier_click' AND created_at >= NOW() - INTERVAL 30 DAY) AS clicks_30d,
+        (SELECT COUNT(*) FROM articles WHERE sponsor_partner_id IS NOT NULL AND status = 'published') AS sponsored"
+)->fetch();
+$totalRevenue = (float) $money['fee_revenue'] + (float) $money['transport_revenue'] + (float) $rev['subscriptions_total'] + (float) $rev['commissions'];
+?>
+<h2>Revenue</h2>
+<div class="stat-grid">
+    <div class="stat-card"><span>Total revenue (all lines)</span><strong><?= e(money($totalRevenue)) ?></strong></div>
+    <div class="stat-card"><span>Buyer fees</span><strong><?= e(money($money['fee_revenue'])) ?></strong></div>
+    <div class="stat-card"><span>Transport margin</span><strong><?= e(money($money['transport_revenue'])) ?></strong></div>
+    <div class="stat-card"><span>Plans (<?= (int) $rev['subscribers'] ?> active subscribers)</span><strong><?= e(money($rev['subscriptions_total'])) ?></strong><span class="small">last 30 days <?= e(money($rev['subscriptions_30d'])) ?></span></div>
+    <a class="stat-card" href="<?= e(url('/admin/referrals.php')) ?>"><span>Referral fees (<?= (int) $rev['applications'] ?> finance applications)</span><strong><?= e(money($rev['commissions'])) ?></strong><span class="small"><?= (int) $rev['clicks_30d'] ?> supplier clicks in 30 days</span></a>
+    <div class="stat-card"><span>Sponsored articles</span><strong><?= (int) $rev['sponsored'] ?></strong></div>
+</div>
+
 <h2>Pilot metrics</h2>
 <div class="stat-grid">
     <div class="stat-card"><span>Repeat buyer rate</span><strong><?= e($repeatRate) ?></strong></div>

@@ -40,6 +40,8 @@ require __DIR__ . '/trust.php';
 require __DIR__ . '/transport.php';
 require __DIR__ . '/ai.php';
 require __DIR__ . '/content.php';
+require __DIR__ . '/plans.php';
+require __DIR__ . '/partners.php';
 
 function config(string $key, $default = null)
 {

@@ -13,10 +13,12 @@ $payment = find_payment_by_ref(query('ref'));
 if (!$payment) {
     abort(404, 'Payment not found.');
 }
-$order = find_order((int) $payment['order_id']);
-if (!$order || ($me['role'] !== 'admin' && (int) $order['buyer_id'] !== (int) $me['id'])) {
+$order = $payment['order_id'] ? find_order((int) $payment['order_id']) : null;
+$ownerId = (int) ($payment['payer_id'] ?? ($order['buyer_id'] ?? 0));
+if ($me['role'] !== 'admin' && $ownerId !== (int) $me['id']) {
     abort(404, 'Payment not found.');
 }
+$isSubscription = $payment['purpose'] === 'subscription';
 
 // Ask the gateway for the latest status (covers localhost, where Paynow cannot
 // reach our result URL, and buyers returning before the result URL arrives).
@@ -29,6 +31,10 @@ if ($payment['status'] === 'created') {
     $payment = find_payment_by_ref($payment['provider_ref']);
 }
 
+if ($isSubscription && $payment['status'] === 'released') {
+    flash('success', 'Payment received. Your plan is active.');
+    redirect('/plans.php');
+}
 if ($payment['status'] === 'held') {
     if ($payment['purpose'] === 'transport') {
         flash('success', 'Transport fee received: ' . money($payment['amount']) . '. Your transporter is booked and is paid after delivery.');
@@ -53,7 +59,7 @@ require __DIR__ . '/../../includes/header.php';
     <?php if ($isSandbox): ?><p class="sandbox-banner">SANDBOX — no real money is charged</p><?php endif; ?>
     <h1><?= $pending ? 'Waiting for payment' : 'Payment ' . e($payment['status'] === 'failed' ? 'not completed' : $payment['status']) ?></h1>
     <dl class="facts">
-        <dt>Order</dt><dd>#<?= e($order['id']) ?> · <?= e($order['listing_title']) ?></dd>
+        <dt><?= $isSubscription ? 'For' : 'Order' ?></dt><dd><?= $isSubscription ? 'Agriplex plan' : '#' . e($order['id']) . ' · ' . e($order['listing_title']) ?></dd>
         <dt>Amount</dt><dd><strong><?= e(money($payment['amount'])) ?></strong></dd>
         <dt>Method</dt><dd><?= e(method_label($payment['method'])) ?><?= $payment['phone'] ? ' · ' . e($payment['phone']) : '' ?></dd>
         <dt>Reference</dt><dd class="small"><?= e($payment['provider_ref']) ?></dd>
@@ -85,6 +91,6 @@ require __DIR__ . '/../../includes/header.php';
         <div class="flash flash-error">The payment did not go through. No money has been taken. You can try again from the order page.</div>
     <?php endif; ?>
 
-    <p><a href="<?= e($payment['purpose'] === 'transport' ? url('/job.php', ['id' => $payment['delivery_job_id']]) : url('/order.php', ['id' => $order['id']])) ?>">← Back</a></p>
+    <p><a href="<?= e($isSubscription ? url('/plans.php') : ($payment['purpose'] === 'transport' ? url('/job.php', ['id' => $payment['delivery_job_id']]) : url('/order.php', ['id' => $order['id']]))) ?>">← Back</a></p>
 </section>
 <?php require __DIR__ . '/../../includes/footer.php'; ?>
