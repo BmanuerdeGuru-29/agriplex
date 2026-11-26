@@ -1,0 +1,7 @@
+config/config.local.php
+public/uploads/listings/*
+!public/uploads/listings/.gitkeep
+.DS_Store
+Thumbs.db
+storage/disputes/*
+!storage/disputes/.gitkeep

@@ -1,0 +1,4 @@
+# If the whole project folder is web-accessible (e.g. XAMPP htdocs/agriplex),
+# block everything outside public/.
+RewriteEngine On
+RewriteRule ^(?!public/) - [F,L]

@@ -1,0 +1,68 @@
+<?php
+/**
+ * Loaded at the top of every page: config, session, database and helpers.
+ */
+
+declare(strict_types=1);
+
+$GLOBALS['config'] = require __DIR__ . '/../config/config.php';
+
+date_default_timezone_set(config('timezone'));
+
+if (config('debug')) {
+    ini_set('display_errors', '1');
+    error_reporting(E_ALL);
+} else {
+    ini_set('display_errors', '0');
+}
+
+session_name('agriplex_sid');
+session_set_cookie_params([
+    'lifetime' => 0,
+    'path'     => '/',
+    'httponly' => true,
+    'samesite' => 'Lax',
+    'secure'   => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+]);
+session_start();
+
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: same-origin');
+
+require __DIR__ . '/helpers.php';
+require __DIR__ . '/auth.php';
+require __DIR__ . '/marketplace.php';
+require __DIR__ . '/escrow.php';
+require __DIR__ . '/trust.php';
+
+function config(string $key, $default = null)
+{
+    $value = $GLOBALS['config'];
+    foreach (explode('.', $key) as $part) {
+        if (!is_array($value) || !array_key_exists($part, $value)) {
+            return $default;
+        }
+        $value = $value[$part];
+    }
+    return $value;
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo === null) {
+        $c = config('db');
+        $pdo = new PDO(
+            sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $c['host'], $c['port'], $c['name']),
+            $c['user'],
+            $c['password'],
+            [
+                PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES   => false,
+            ]
+        );
+    }
+    return $pdo;
+}

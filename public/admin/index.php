@@ -1,0 +1,116 @@
+<?php
+require __DIR__ . '/../../includes/bootstrap.php';
+
+require_login('admin');
+$pdo = db();
+
+if (is_post()) {
+    csrf_check();
+    if (input('action') === 'auto_confirm') {
+        $n = auto_confirm_due_orders();
+        flash('success', "Auto-confirm ran: $n order(s) settled.");
+    }
+    redirect('/admin/index.php');
+}
+
+$users = $pdo->query('SELECT role, COUNT(*) AS n FROM users GROUP BY role')->fetchAll(PDO::FETCH_KEY_PAIR);
+
+$ops = $pdo->query(
+    "SELECT
+        (SELECT COUNT(*) FROM listings WHERE status = 'active') AS active_listings,
+        (SELECT COUNT(*) FROM negotiations WHERE status = 'open') AS open_negs,
+        (SELECT COUNT(*) FROM orders WHERE status IN ('agreed','paid','in_transit','delivered','disputed')) AS active_orders,
+        (SELECT COUNT(*) FROM disputes WHERE status = 'open') AS open_disputes,
+        (SELECT COUNT(*) FROM orders WHERE status = 'delivered' AND auto_confirm_at <= NOW()) AS due_auto_confirm"
+)->fetch();
+
+// Every money figure below comes from payment records, not from order statuses.
+$money = $pdo->query(
+    "SELECT
+        COALESCE(SUM(CASE WHEN p.status IN ('held','released','split') THEN o.total_amount END), 0) AS gmv,
+        COALESCE(SUM(CASE WHEN p.status = 'held' THEN p.amount END), 0) AS in_escrow,
+        COALESCE(SUM(p.released_amount), 0) AS released,
+        COALESCE(SUM(p.refunded_amount), 0) AS refunded,
+        COALESCE(SUM(CASE WHEN p.status IN ('released','split') THEN p.fee_amount END), 0) AS fee_revenue,
+        COUNT(CASE WHEN p.status IN ('held','released','refunded','split') THEN 1 END) AS paid_orders
+     FROM payments p JOIN orders o ON o.id = p.order_id"
+)->fetch();
+
+// Pilot metrics from the roadmap: repeat transactions and dispute rate.
+$repeat = $pdo->query(
+    "SELECT COUNT(*) AS buyers, COALESCE(SUM(n >= 2), 0) AS repeaters
+     FROM (SELECT o.buyer_id, COUNT(*) AS n FROM orders o JOIN payments p ON p.order_id = o.id
+           WHERE p.status IN ('held','released','split') GROUP BY o.buyer_id) t"
+)->fetch();
+$repeatRate  = $repeat['buyers'] ? round(100 * $repeat['repeaters'] / $repeat['buyers']) . '%' : '—';
+$disputed    = (int) $pdo->query('SELECT COUNT(DISTINCT order_id) FROM disputes')->fetchColumn();
+$disputeRate = (int) $money['paid_orders'] ? round(100 * $disputed / (int) $money['paid_orders'], 1) . '%' : '—';
+$avgRating   = $pdo->query('SELECT ROUND(AVG(score), 1) FROM ratings')->fetchColumn();
+
+$recent = $pdo->query(
+    "SELECT o.id, o.status, o.total_amount, o.updated_at, l.title
+     FROM orders o JOIN listings l ON l.id = o.listing_id ORDER BY o.updated_at DESC LIMIT 8"
+)->fetchAll();
+
+$pageTitle = 'Admin';
+require __DIR__ . '/../../includes/header.php';
+require __DIR__ . '/nav.php';
+?>
+<h2>Money (from payment records)</h2>
+<div class="stat-grid">
+    <div class="stat-card"><span>GMV (paid orders, goods value)</span><strong><?= e(money($money['gmv'])) ?></strong></div>
+    <div class="stat-card"><span>Held in escrow now</span><strong><?= e(money($money['in_escrow'])) ?></strong></div>
+    <div class="stat-card"><span>Released to sellers</span><strong><?= e(money($money['released'])) ?></strong></div>
+    <div class="stat-card"><span>Refunded to buyers</span><strong><?= e(money($money['refunded'])) ?></strong></div>
+    <div class="stat-card"><span>Platform fee revenue</span><strong><?= e(money($money['fee_revenue'])) ?></strong></div>
+</div>
+
+<h2>Pilot metrics</h2>
+<div class="stat-grid">
+    <div class="stat-card"><span>Repeat buyer rate</span><strong><?= e($repeatRate) ?></strong></div>
+    <div class="stat-card"><span>Dispute rate (of paid orders)</span><strong><?= e($disputeRate) ?></strong></div>
+    <div class="stat-card"><span>Average rating</span><strong><?= $avgRating !== null && $avgRating !== false ? '★ ' . e($avgRating) : '—' ?></strong></div>
+    <div class="stat-card"><span>Paid orders</span><strong><?= e(number_format((int) $money['paid_orders'])) ?></strong></div>
+</div>
+
+<h2>Operations</h2>
+<div class="stat-grid">
+    <div class="stat-card"><span>Farmers / buyers / transporters</span><strong><?= (int) ($users['farmer'] ?? 0) ?> / <?= (int) ($users['buyer'] ?? 0) ?> / <?= (int) ($users['transporter'] ?? 0) ?></strong></div>
+    <div class="stat-card"><span>Active listings</span><strong><?= e(number_format((int) $ops['active_listings'])) ?></strong></div>
+    <div class="stat-card"><span>Open negotiations</span><strong><?= e(number_format((int) $ops['open_negs'])) ?></strong></div>
+    <div class="stat-card"><span>Orders in progress</span><strong><?= e(number_format((int) $ops['active_orders'])) ?></strong></div>
+    <a class="stat-card <?= (int) $ops['open_disputes'] ? 'stat-alert' : '' ?>" href="<?= e(url('/admin/disputes.php')) ?>"><span>Open disputes</span><strong><?= e(number_format((int) $ops['open_disputes'])) ?></strong></a>
+    <div class="stat-card <?= (int) $ops['due_auto_confirm'] ? 'stat-alert' : '' ?>">
+        <span>Due for auto-confirm</span><strong><?= e(number_format((int) $ops['due_auto_confirm'])) ?></strong>
+        <form method="post">
+            <?= csrf_field() ?>
+            <button class="btn btn-small btn-outline" name="action" value="auto_confirm" type="submit">Run now</button>
+        </form>
+    </div>
+</div>
+<p class="muted small">Schedule <code>php cron/auto_confirm.php</code> to run every 15 minutes in production. "Run now" does the same thing on demand.</p>
+
+<section class="card">
+    <h2>Recent order activity</h2>
+    <?php if ($recent): ?>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Order</th><th>Produce</th><th>Goods value</th><th>Status</th><th>Updated</th></tr></thead>
+                <tbody>
+                <?php foreach ($recent as $o): ?>
+                    <tr>
+                        <td><a href="<?= e(url('/order.php', ['id' => $o['id']])) ?>">#<?= e($o['id']) ?></a></td>
+                        <td><?= e($o['title']) ?></td>
+                        <td><?= e(money($o['total_amount'])) ?></td>
+                        <td><?= status_badge($o['status']) ?></td>
+                        <td class="muted small"><?= e(fmt_datetime($o['updated_at'])) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php else: ?>
+        <p class="muted">No orders yet.</p>
+    <?php endif; ?>
+</section>
+<?php require __DIR__ . '/../../includes/footer.php'; ?>

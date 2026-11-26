@@ -1,0 +1,89 @@
+# 🗺️ Agriplex Roadmap
+
+This plan follows the market research in [reports/Online farmers marketplace market outlook.md](reports/Online%20farmers%20marketplace%20market%20outlook.md). The core idea: **win on transactions, not features.** Agriplex earns its place by making trades safe (escrow), fair (grading) and deliverable (transport). AI and content are free tools that bring users in.
+
+## Guiding principles
+
+1. **Control the money, never hold it.** Escrow runs through a licensed payment partner, not Agriplex's own bank account.
+2. **Stay asset-light.** No owned trucks, warehouses or inventory, and never prepay transporters from Agriplex's own funds.
+3. **Acquire supply through FPOs and agents**, not app downloads.
+4. **Measure honestly.** Every headline metric (GMV, active users) comes from payment records.
+
+---
+
+## Phase 1 — Core marketplace (MVP)
+
+Goal: a working trade flow from listing to confirmed delivery.
+
+- [x] User authentication with roles: farmer/FPO, buyer, transporter, admin
+- [x] Farmer and FPO product listings (crop, quantity, price, location, photos)
+- [x] Buyer search and filtering by crop, location and price
+- [x] In-platform negotiation (offer / counter-offer on price, quantity, grade)
+- [x] Order lifecycle: agreed → paid → in transit → delivered → settled
+- [x] Basic admin dashboard: users, listings, orders
+- [x] Database schema for users, listings, negotiations, offers, orders and order history *(payments and deliveries tables arrive with Phases 2 and 3)*
+
+## Phase 2 — Trust layer
+
+Goal: give both sides a reason to keep trading through Agriplex after the first deal.
+
+- [x] Escrow payments through a payment-partner interface (buyer pays in, farmer paid on delivery), with a local sandbox partner and a signed, idempotent webhook endpoint
+- [x] Delivery confirmation by buyer, with automatic settlement after a 48-hour window (`cron/auto_confirm.php`)
+- [x] Ratings and reviews for farmers and buyers *(transporters join in Phase 3)*
+- [x] Dispute workflow (raise, attach private photo evidence, both sides respond, admin releases / partially refunds / fully refunds)
+- [x] Payment-backed metrics in the admin dashboard (GMV, escrow held, released, refunded, fee revenue, dispute rate, repeat buyers)
+- [x] 2% buyer-side platform fee, refunded on full refunds
+- [x] Database migrations (`database/migrate.php`) so upgrades keep existing data
+- [ ] **Go-live:** implement a real gateway class for an RBI-authorised payment aggregator with escrow/split settlement, and handle its asynchronous refund and transfer webhooks
+
+## Phase 3 — Transport marketplace
+
+Goal: make delivery bookable without owning a fleet.
+
+- [ ] Transporter profiles (vehicle type, capacity, routes)
+- [ ] Delivery jobs posted from paid orders; transporters bid or accept
+- [ ] Trip status updates and proof-of-delivery photos
+- [ ] Transporter payout from escrow after delivery (no prepayment)
+- [ ] Transport margin as a platform revenue line
+
+## Phase 4 — AI modules (Python)
+
+Goal: use one computer-vision stack for two jobs.
+
+- [ ] **Quality grading:** grade produce from photos at listing and at delivery; attach grades to orders and disputes
+- [ ] **Crop disease analysis (free):** leaf photo → likely disease + treatment guidance
+- [ ] API between the PHP app and the Python models
+
+## Phase 5 — Reach and content
+
+Goal: work for farmers with low literacy and limited connectivity.
+
+- [ ] Field-agent accounts that onboard and list on behalf of farmers
+- [ ] Local-language interface
+- [ ] WhatsApp / SMS notifications for offers, payments and deliveries
+- [ ] Agricultural content: farming tips, market prices, advisory articles (free)
+
+## Phase 6 — Revenue and partnerships
+
+Goal: stack several modest revenue lines.
+
+- [ ] Buyer-side fee on completed trades (about 1–5%)
+- [ ] Paid tiers for FPOs, traders and agribusiness buyers
+- [ ] Referral integrations with partner lenders (input loans, invoice financing) using on-platform sales history
+- [ ] Input-seller referrals linked from disease analysis results
+- [ ] Sponsored content from input companies
+- [ ] Explore integration with public rails (e.g. India's e-NAM and ONDC) rather than competing with them
+
+---
+
+## Pilot plan
+
+Before scaling, run a pilot in **one state or crop corridor** with a few partner FPOs and buyers. Track:
+
+| Metric | Why it matters |
+|---|---|
+| Contribution margin per order | Shows whether each trade makes or loses money |
+| Repeat transaction rate | Shows whether users keep trading on-platform instead of going direct |
+| Dispute rate | Shows whether grading and escrow are building trust |
+
+A small group of farmers and buyers who keep coming back is a stronger signal than a large number of sign-ups.
