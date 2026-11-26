@@ -216,6 +216,30 @@ Before going live, confirm with Paynow: which statuses mean "paid" (set in `payn
 
 > **Regulatory note:** with Paynow, Agriplex receives buyers' money and holds it until delivery. Holding customer funds may require authorisation under Zimbabwe's national payment systems rules. Check with the Reserve Bank of Zimbabwe or a lawyer before taking real payments.
 
+## 🧪 Testing
+
+End-to-end tests drive the running app over HTTP, the way a browser would, and check the database after each step.
+
+```powershell
+bash tests/run.sh --yes
+```
+
+> **Warning:** the runner reinstalls the demo database before each suite, deleting all data in the configured database. Only run it against a development database.
+
+It needs the app on `http://127.0.0.1:8000`, MySQL, curl and Python 3 with Pillow and NumPy. Start the AI service (`python ai/server.py`) to include the AI suite; otherwise it is skipped. The runner starts a fake Paynow server on port 8001 for the Paynow protocol tests, and backs up and restores any `config/config.local.php`.
+
+| Suite | Covers |
+|---|---|
+| `python-ai-unit` | Offline image analysis and the AI HTTP service (`ai/test_analysis.py`) |
+| `01_payments_paynow` | USD locale, EcoCash and web payments, payouts, payout queue, Paynow hashing and status updates |
+| `02_transport` | Delivery jobs, bids, transport payments, collection and delivery photos, payouts and refunds |
+| `03_ai` | Listing, delivery and dispute photo grading, crop doctor, behaviour when the AI service is down |
+| `04_reach` | Phone login, languages, notifications and SMS/WhatsApp queue, field agents and assisted mode, content |
+| `05_revenue` | Plans and billing, fee override, featured listings, alerts, reports, finance and supplier referrals |
+| `smoke` | Every page loaded as every type of user, failing on server errors or PHP warnings |
+
+Run one suite by name, e.g. `bash tests/run.sh --yes transport`. Settings such as `AGRIPLEX_URL`, `PHP`, `MYSQL` and `DB_NAME` can be overridden with environment variables (see `tests/lib.sh`).
+
 ## 📁 Project Structure
 
 ```
@@ -228,6 +252,7 @@ includes/payments/  Payment gateway interface, Paynow and sandbox gateways
 public/        Web root: pages, profile, admin/ (incl. payouts), pay/, webhooks/, assets/, uploads/
 storage/       Private files (dispute evidence, delivery photos), not web-accessible
 ai/           Python AI service (grading, crop doctor) and its tests
+tests/         End-to-end tests, smoke test and fake Paynow server
 reports/       Market research report
 ```
 

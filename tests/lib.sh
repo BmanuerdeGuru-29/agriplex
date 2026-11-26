@@ -1,0 +1,66 @@
+#!/bin/bash
+# Shared helpers for the Agriplex end-to-end tests. Sourced by tests/e2e/*.sh.
+#
+# Settings (environment variables, with XAMPP defaults):
+#   AGRIPLEX_URL   app base URL            (default http://127.0.0.1:8000)
+#   PHP            php executable          (default /c/xampp/php/php.exe, else php)
+#   MYSQL          mysql client            (default /c/xampp/mysql/bin/mysql.exe, else mysql)
+#   DB_USER/DB_PASS/DB_NAME                (default root / empty / agriplex)
+
+# Paths handed to PHP/Python must be native on Windows (Git Bash's /c/... and /tmp are not).
+native_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+APP="$(native_path "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)")"
+B="${AGRIPLEX_URL:-http://127.0.0.1:8000}"
+PHP="${PHP:-$( [ -x /c/xampp/php/php.exe ] && echo /c/xampp/php/php.exe || echo php )}"
+MYSQL="${MYSQL:-$( [ -x /c/xampp/mysql/bin/mysql.exe ] && echo /c/xampp/mysql/bin/mysql.exe || echo mysql )}"
+DB_USER="${DB_USER:-root}"
+DB_NAME="${DB_NAME:-agriplex}"
+FAKE_PAYNOW_LOG="${AGRIPLEX_FAKE_PAYNOW_LOG:-$(native_path "${TMPDIR:-/tmp}")/agriplex_fake_paynow.txt}"
+
+# Per-suite scratch space: cookie jars, generated images.
+S="$(native_path "$(mktemp -d)")"
+D="$S/jars"
+mkdir -p "$D"
+trap 'rm -rf "$S"' EXIT
+
+PASSES=0
+FAILS=0
+cd "$APP" || exit 1
+
+SQL() { "$MYSQL" -u "$DB_USER" ${DB_PASS:+-p"$DB_PASS"} --default-character-set=utf8mb4 "$DB_NAME" -N -e "$1"; }
+
+# CSRF token from a page (cookie jar $1, path $2).
+tok() { curl -s -b "$D/$1" -c "$D/$1" "$B$2" | grep -o 'name="_csrf" value="[a-f0-9]*"' | head -1 | sed 's/.*value="//;s/"//'; }
+
+# Log in (jar, email or phone, [password]).
+login() { local t; t=$(tok "$1" /login.php); curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -d "_csrf=$t&email=$2&password=${3:-Agriplex@123}" "$B/login.php"; }
+# Same, printing where the login redirected to.
+login_url() { local t; t=$(tok "$1" /login.php); curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{redirect_url}" -d "_csrf=$t&email=$2&password=${3:-Agriplex@123}" "$B/login.php"; }
+
+# POST to a page using a token from the same page: prints "code redirect".
+post() { local t; t=$(tok "$1" "$2"); curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{http_code} %{redirect_url}" -d "_csrf=$t&$3" "$B$2"; }
+# POST to $3 using a token from page $2 (for post-only endpoints).
+postto() { local t; t=$(tok "$1" "$2"); curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{http_code} %{redirect_url}" -d "_csrf=$t&$4" "$B$3"; }
+# POST and print the response body.
+postbody() { local t; t=$(tok "$1" "$2"); curl -s -b "$D/$1" -c "$D/$1" -d "_csrf=$t&$3" "$B$2"; }
+get() { curl -s -b "$D/$1" -c "$D/$1" "$B$2"; }
+
+check() {
+    if [ "$2" == "$3" ]; then
+        echo "PASS  $1"; PASSES=$((PASSES + 1))
+    else
+        echo "FAIL  $1  (expected '$3', got '$2')"; FAILS=$((FAILS + 1))
+    fi
+}
+
+# "1" if the text contains the pattern at least once, else "0".
+has() { grep -q -- "$2" <<< "$1" && echo 1 || echo 0; }
+
+# Write a temporary config.local.php for one part of a test (the runner backs up any real one).
+local_config() { printf '%s' "$1" > "$APP/config/config.local.php"; }
+clear_local_config() { rm -f "$APP/config/config.local.php"; }
+
+finish() {
+    echo "-- $(basename "$0"): $PASSES passed, $FAILS failed"
+    [ "$FAILS" -eq 0 ]
+}
