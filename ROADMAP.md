@@ -4,7 +4,7 @@ This plan follows the market research in [reports/Online farmers marketplace mar
 
 ## Guiding principles
 
-1. **Control the money, never hold it.** Escrow runs through a licensed payment partner, not Agriplex's own bank account.
+1. **Control the money, and account for every cent.** Payments are collected through Paynow and held until delivery; every payout and refund is recorded with a transfer reference. Move to a licensed escrow or disbursement partner when one is available, and confirm fund-holding rules with the Reserve Bank of Zimbabwe.
 2. **Stay asset-light.** No owned trucks, warehouses or inventory, and never prepay transporters from Agriplex's own funds.
 3. **Acquire supply through farmer co-operatives and agents**, not app downloads.
 4. **Measure honestly.** Every headline metric (GMV, active users) comes from payment records.
