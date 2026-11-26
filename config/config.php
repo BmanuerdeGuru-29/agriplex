@@ -70,6 +70,15 @@ $config = [
         'photo_dir'      => __DIR__ . '/../storage/deliveries', // private proof-of-delivery photos
     ],
 
+    // AI photo checks (Python service in ai/server.py).
+    'ai' => [
+        'enabled'            => (getenv('AGRIPLEX_AI_ENABLED') ?: '1') === '1',
+        'url'                => getenv('AGRIPLEX_AI_URL') ?: 'http://127.0.0.1:8090',
+        'token'              => getenv('AGRIPLEX_AI_TOKEN') ?: 'dev-ai-token-change-me',
+        'timeout'            => 45,  // seconds; the Claude backend can take a while on large photos
+        'diagnoses_per_hour' => 20,  // per user, for the free crop doctor
+    ],
+
     'storage' => [
         // Private files (dispute evidence). Kept outside public/ and served with access checks.
         'dispute_dir' => __DIR__ . '/../storage/disputes',

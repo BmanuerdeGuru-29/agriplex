@@ -27,6 +27,7 @@ if (is_post()) {
 $messages = dispute_messages((int) $dispute['id']);
 $isAdmin  = $me['role'] === 'admin';
 $goods    = (float) $dispute['total_amount'];
+$agreedGrade = (string) db()->query('SELECT quality_grade FROM orders WHERE id = ' . (int) $dispute['order_id'])->fetchColumn();
 
 $pageTitle = 'Dispute #' . $dispute['id'];
 require __DIR__ . '/../includes/header.php';
@@ -70,6 +71,7 @@ require __DIR__ . '/../includes/header.php';
                         <a href="<?= e(url('/evidence.php', ['m' => $m['id']])) ?>" target="_blank" rel="noopener">
                             <img class="evidence-photo" src="<?= e(url('/evidence.php', ['m' => $m['id']])) ?>" alt="Evidence photo">
                         </a>
+                        <?= ai_grade_html(ai_latest('dispute_message_id', (int) $m['id'], 'dispute'), $agreedGrade, 'agreed') ?>
                     <?php endif; ?>
                 </li>
             <?php endforeach; ?>

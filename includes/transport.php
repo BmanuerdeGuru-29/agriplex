@@ -370,8 +370,15 @@ function transporter_update(array $job, array $transporter, string $action, stri
                 mark_order_delivered_locked($order, (int) $transporter['id'], trim('Delivered by transporter (photo attached). ' . $note));
             }
             log_delivery_event((int) $job['id'], (int) $transporter['id'], 'delivered', $note, $photoName);
+            $deliveryEventId = (int) $pdo->lastInsertId();
         }
         $pdo->commit();
+        if ($action === 'deliver' && $photoName) {
+            // Grade the produce in the proof-of-delivery photo against the agreed grade.
+            ai_check_and_store('grade', 'delivery', config('transport.photo_dir') . '/' . $photoName,
+                order_crop_name((int) $job['order_id']), (int) $transporter['id'],
+                ['order_id' => (int) $job['order_id'], 'delivery_event_id' => $deliveryEventId]);
+        }
         return null;
     } catch (Throwable $e) {
         $pdo->rollBack();

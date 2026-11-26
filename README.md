@@ -130,6 +130,30 @@ All demo accounts use the password **`Agriplex@123`** (local testing only).
 
 Transporters are never asked to pay upfront. If the transporter withdraws, the buyer cancels before collection, or a dispute ends in a full refund, the transport fee is refunded.
 
+### AI photo checks
+
+A small Python service grades produce photos and screens crop photos for diseases:
+
+- **Listing photos** are graded A/B/C and compared with the grade the seller claims.
+- **Proof-of-delivery** and **dispute** photos are graded against the grade agreed in the order, so buyers and admins see a second opinion before releasing money.
+- **Crop doctor** (`/crop_doctor.php`, free) suggests likely diseases, pests or deficiencies from a leaf photo, with practical next steps.
+
+Start it alongside the PHP server:
+
+```powershell
+python ai/server.py
+```
+
+It needs Python 3.10+ with Pillow and NumPy (`ai/requirements.txt`). Out of the box it uses an **offline colour analysis**: no internet and no model downloads, but only a rough guide (results are marked low confidence). For much better results, install the optional `anthropic` package and set `ANTHROPIC_API_KEY`; the service then uses **Claude vision** (`claude-opus-5-5`, override with `AGRIPLEX_AI_MODEL`) and falls back to the offline check if a call fails. Each check sends one downscaled photo to the Claude API and is billed to that key.
+
+Settings: `ai.url` / `AGRIPLEX_AI_URL` (default `http://127.0.0.1:8090`) and a shared `AGRIPLEX_AI_TOKEN` that must match on both sides. Set a strong token outside local development. If the service isn't running, listings, deliveries and disputes still work; the checks are just skipped.
+
+Run the Python tests with:
+
+```powershell
+python -m unittest discover -s ai -v
+```
+
 ### Payments (Paynow, US$)
 
 Agriplex is set up for the Zimbabwean market: prices and payments are in **US dollars**, collected through **[Paynow](https://www.paynow.co.zw)**.
@@ -168,6 +192,7 @@ includes/      Bootstrap, auth, marketplace, escrow, disputes & ratings, layout
 includes/payments/  Payment gateway interface, Paynow and sandbox gateways
 public/        Web root: pages, profile, admin/ (incl. payouts), pay/, webhooks/, assets/, uploads/
 storage/       Private files (dispute evidence, delivery photos), not web-accessible
+ai/           Python AI service (grading, crop doctor) and its tests
 reports/       Market research report
 ```
 

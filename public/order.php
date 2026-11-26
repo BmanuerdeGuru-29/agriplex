@@ -134,6 +134,17 @@ require __DIR__ . '/../includes/header.php';
             </dl>
         </div>
 
+        <?php $aiDelivery = ai_latest('order_id', (int) $order['id'], 'delivery'); ?>
+        <?php if ($aiDelivery && $party !== null): ?>
+            <div class="card">
+                <h2>Delivery photo check</h2>
+                <?= ai_grade_html($aiDelivery, $order['quality_grade'], 'agreed') ?>
+                <?php if ($party === 'buyer' && in_array($order['status'], ['delivered', 'in_transit'], true) && grade_rank($aiDelivery['grade']) !== null && grade_rank($aiDelivery['grade']) < (grade_rank($order['quality_grade']) ?? 0)): ?>
+                    <p class="small">If the produce really is below the agreed grade, raise a dispute before confirming delivery.</p>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+
         <?php if ($payment): ?>
             <div class="card">
                 <h2>Payment</h2>

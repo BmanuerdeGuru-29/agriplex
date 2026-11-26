@@ -163,6 +163,9 @@ require __DIR__ . '/../includes/header.php';
                         <?php if ($ev['note']): ?><p><?= e($ev['note']) ?></p><?php endif; ?>
                         <?php if ($ev['photo_path'] && ($isBuyer || $isTransporter || $isAdmin || (int) $me['id'] === (int) $job['seller_id'])): ?>
                             <a href="<?= e(url('/delivery_photo.php', ['e' => $ev['id']])) ?>" target="_blank" rel="noopener"><img class="evidence-photo" src="<?= e(url('/delivery_photo.php', ['e' => $ev['id']])) ?>" alt="Delivery photo"></a>
+                            <?php if ($isBuyer || $isAdmin || (int) $me['id'] === (int) $job['seller_id']): ?>
+                                <?= ai_grade_html(ai_latest('delivery_event_id', (int) $ev['id'], 'delivery'), (string) db()->query('SELECT quality_grade FROM orders WHERE id = ' . (int) $job['order_id'])->fetchColumn(), 'agreed') ?>
+                            <?php endif; ?>
                         <?php endif; ?>
                     </li>
                 <?php endforeach; ?>

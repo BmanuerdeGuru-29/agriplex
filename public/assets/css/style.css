@@ -299,3 +299,16 @@ a.stat-card:hover { border-color: var(--green-600); }
 .transport-box form { margin-top: .75rem; }
 .province-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .1rem .75rem; }
 .contacts { border-top: 1px solid var(--line); padding-top: .75rem; }
+
+/* AI checks */
+.ai-card { border: 1px solid #d9d2f3; background: #f8f6ff; border-radius: 8px; padding: .7rem .9rem; margin: .75rem 0; }
+.ai-card p { margin: .3rem 0; }
+.ai-card ul { margin: .3rem 0; padding-left: 1.2rem; }
+.ai-head { font-weight: 600; color: #4b3b8f; }
+.badge-ai-lower { background: #ffe4d1; color: #9a3d07; }
+.badge-ai-ok { background: var(--green-100); color: var(--green-900); }
+.badge-possible { background: #eef1ef; color: var(--muted); }
+.badge-likely { background: #fff0c2; color: #7a4f0d; }
+.badge-very_likely { background: #ffe4d1; color: #9a3d07; }
+.condition-list { list-style: none; padding: 0; }
+.condition-list li { padding: .45rem 0; border-bottom: 1px solid var(--line); }

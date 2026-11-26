@@ -113,6 +113,7 @@ if (is_post()) {
             db()->prepare($sql)->execute($values);
             if ($photo) {
                 delete_listing_photo($listing['photo_path']);
+                ai_grade_listing_photo((int) $listing['id'], $photo, (int) $form['crop_id'], (int) $me['id']);
             }
             flash('success', 'Listing updated.');
             redirect('/listing.php', ['id' => $listing['id']]);
@@ -125,8 +126,12 @@ if (is_post()) {
                                        available_until, status, photo_path)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute($values);
+            $newId = (int) db()->lastInsertId();
+            if ($photo) {
+                ai_grade_listing_photo($newId, $photo, (int) $form['crop_id'], (int) $me['id']);
+            }
             flash('success', 'Your listing is live on the marketplace.');
-            redirect('/listing.php', ['id' => db()->lastInsertId()]);
+            redirect('/listing.php', ['id' => $newId]);
         }
     }
 }

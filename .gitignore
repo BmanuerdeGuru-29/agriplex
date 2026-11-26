@@ -7,3 +7,5 @@ storage/disputes/*
 !storage/disputes/.gitkeep
 storage/deliveries/*
 !storage/deliveries/.gitkeep
+__pycache__/
+*.pyc

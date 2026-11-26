@@ -56,11 +56,15 @@ Goal: make delivery bookable without owning a fleet.
 
 ## Phase 4 — AI modules (Python)
 
-Goal: use one computer-vision stack for two jobs.
+Goal: use photos to settle quality questions and help farmers act early on crop problems.
 
-- [ ] **Quality grading:** grade produce from photos at listing and at delivery; attach grades to orders and disputes
-- [ ] **Crop disease analysis (free):** leaf photo → likely disease + treatment guidance
-- [ ] API between the PHP app and the Python models
+- [x] Python service (`ai/server.py`, standard library HTTP server) with a shared-token API used by the PHP app
+- [x] **Quality grading:** listing photos, proof-of-delivery photos and dispute photos are graded A/B/C and compared with the seller's or agreed grade
+- [x] **Crop doctor (free):** leaf photo → likely problems for the crop and practical next steps, pointing to Agritex for chemical treatments
+- [x] Two backends: offline colour analysis (Pillow + NumPy, no downloads) and Claude vision with structured JSON output when the `anthropic` package and a key are available; falls back to offline on errors
+- [x] AI checks never block a listing, delivery or dispute when the service is down
+- [ ] Collect labelled photos from real trades (agreed grade vs. dispute outcome) to measure and improve grading accuracy
+- [ ] Local-language crop doctor answers (Shona, Ndebele)
 
 ## Phase 5 — Reach and content
 

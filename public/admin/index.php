@@ -94,6 +94,12 @@ require __DIR__ . '/nav.php';
         </form>
     </div>
 </div>
+<?php $aiStatus = ai_health(); $aiCount = db()->query("SELECT kind, COUNT(*) FROM ai_assessments GROUP BY kind")->fetchAll(PDO::FETCH_KEY_PAIR); ?>
+<div class="stat-grid">
+    <div class="stat-card <?= $aiStatus ? '' : 'stat-alert' ?>"><span>AI service</span><strong><?= $aiStatus ? e($aiStatus['backend'] === 'claude' ? 'AI vision (' . $aiStatus['model'] . ')' : 'Offline colour checks') : 'Not running' ?></strong></div>
+    <div class="stat-card"><span>Photo grades: listings / deliveries / disputes</span><strong><?= (int) ($aiCount['listing'] ?? 0) ?> / <?= (int) ($aiCount['delivery'] ?? 0) ?> / <?= (int) ($aiCount['dispute'] ?? 0) ?></strong></div>
+    <div class="stat-card"><span>Crop doctor checks</span><strong><?= (int) ($aiCount['diagnosis'] ?? 0) ?></strong></div>
+</div>
 <p class="muted small">Schedule <code>php cron/auto_confirm.php</code> to run every 15 minutes in production. "Run now" does the same thing on demand.</p>
 
 <section class="card">

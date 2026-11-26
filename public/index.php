@@ -22,6 +22,7 @@ require __DIR__ . '/../includes/header.php';
             <input type="search" name="q" placeholder="Search onions, grapes, wheat…" aria-label="Search produce">
             <button class="btn" type="submit">Search</button>
         </form>
+        <p class="small">🌿 Free for farmers: <a href="<?= e(url('/crop_doctor.php')) ?>">check your crop for diseases with a photo</a>.</p>
         <?php if (!current_user()): ?>
             <p class="hero-actions">
                 <a class="btn btn-outline" href="<?= e(url('/register.php', ['role' => 'farmer'])) ?>">I'm a farmer / co-op</a>

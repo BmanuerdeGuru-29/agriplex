@@ -90,11 +90,15 @@ function raise_dispute(array $order, array $buyer, string $reason, string $descr
         $disputeId = (int) $pdo->lastInsertId();
         $pdo->prepare('INSERT INTO dispute_messages (dispute_id, user_id, message, photo_path) VALUES (?, ?, ?, ?)')
             ->execute([$disputeId, $buyer['id'], mb_substr($description, 0, 2000), $photoName]);
+        $messageId = (int) $pdo->lastInsertId();
 
         // Funds stay frozen in escrow; stop the auto-confirm timer.
         $pdo->prepare("UPDATE orders SET status = 'disputed', auto_confirm_at = NULL WHERE id = ?")->execute([$current['id']]);
         log_order_status((int) $current['id'], $current['status'], 'disputed', (int) $buyer['id'], 'Dispute raised: ' . DISPUTE_REASONS[$reason]);
         $pdo->commit();
+        if ($photoName) {
+            ai_grade_dispute_photo((int) $current['id'], $messageId, $photoName, (int) $buyer['id']);
+        }
         return [null, $disputeId];
     } catch (Throwable $e) {
         $pdo->rollBack();
@@ -126,6 +130,9 @@ function add_dispute_message(array $dispute, array $user, string $message, ?arra
     }
     db()->prepare('INSERT INTO dispute_messages (dispute_id, user_id, message, photo_path) VALUES (?, ?, ?, ?)')
         ->execute([$dispute['id'], $user['id'], $message !== '' ? mb_substr($message, 0, 2000) : null, $photoName]);
+    if ($photoName) {
+        ai_grade_dispute_photo((int) $dispute['order_id'], (int) db()->lastInsertId(), $photoName, (int) $user['id']);
+    }
     return null;
 }
 

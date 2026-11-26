@@ -71,6 +71,10 @@ require __DIR__ . '/../includes/header.php';
             <div class="description"><?= nl2br(e($listing['description'])) ?></div>
         <?php endif; ?>
 
+        <?php if ($listing['photo_path']): ?>
+            <?= ai_grade_html(ai_latest('listing_id', (int) $listing['id'], 'listing'), $listing['quality_grade'], "seller's") ?>
+        <?php endif; ?>
+
         <div class="seller-box">
             <strong><?= e($listing['seller_org'] ?: $listing['seller_name']) ?></strong>
             <?php if ($listing['seller_org']): ?><span class="muted"> · <?= e($listing['seller_name']) ?></span><?php endif; ?>
