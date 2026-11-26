@@ -38,7 +38,7 @@ Agriplex focuses on the parts of a trade that keep both sides coming back: **gua
 ## 👥 User Roles
 
 - **Farmer / co-op** – lists produce, negotiates, receives guaranteed payment on delivery.
-- **Field agent** – onboards farmers and lists on their behalf (assisted, low-literacy friendly).
+- **Field agent** – registers farmers by phone and helps them list produce and answer offers (assisted mode).
 - **Buyer** – searches, negotiates, pays via Paynow, confirms delivery and grade.
 - **Transporter** – accepts delivery jobs and is paid through the platform on completion.
 - **Admin** – oversees users, disputes, payments and platform health.
@@ -109,6 +109,8 @@ All demo accounts use the password **`Agriplex@123`** (local testing only).
 | `buyer@agriplex.test` | Buyer |
 | `transporter@agriplex.test` | Transporter (5 t truck) |
 | `transporter2@agriplex.test` | Transporter (refrigerated) |
+| `agent@agriplex.test` | Field agent |
+| `0770000008` (phone login) | Farmer registered by the agent (no email, Shona interface) |
 
 ### Try the trade flow
 
@@ -129,6 +131,18 @@ All demo accounts use the password **`Agriplex@123`** (local testing only).
 5. As the buyer, **confirm delivery** on the order. The seller and the transporter both get payouts, and the buyer can rate the transporter.
 
 Transporters are never asked to pay upfront. If the transporter withdraws, the buyer cancels before collection, or a dispute ends in a full refund, the transport fee is refunded.
+
+### Field agents, languages and notifications
+
+- **Field agents** are created by an admin (*Admin → Users → Create a field agent*). An agent registers farmers with just a name and mobile number, gives them a starting PIN in person, and can click **Help this farmer** to work in the farmer's account. A banner shows assisted mode, every action is labelled with the agent's name, and payout details and passwords stay off-limits.
+- **Phone login:** anyone with a valid Zimbabwean mobile number can log in with it instead of an email address.
+- **Languages:** English, chiShona and isiNdebele, from the switcher in the header or the profile page. The Shona and Ndebele text is a draft that needs review by native speakers; untranslated pages show English. Strings live in `lang/`.
+- **Notifications:** offers, payments, deliveries, disputes, payouts and transport updates appear under the 🔔 bell and, by each user's choice, by SMS and/or WhatsApp in their language. Messages are queued and sent by a scheduled job (every minute or so):
+  ```powershell
+  C:\xampp\php\php.exe cron/send_messages.php
+  ```
+  The default `log` driver writes them to `storage/logs/messages.log`. For real delivery set `AGRIPLEX_MESSAGING_DRIVER=twilio` with `AGRIPLEX_TWILIO_SID`, `AGRIPLEX_TWILIO_TOKEN`, `AGRIPLEX_TWILIO_SMS_FROM` and, for WhatsApp, `AGRIPLEX_TWILIO_WHATSAPP_FROM` (a WhatsApp-approved Twilio sender). Failed messages are retried up to three times.
+- **Learn and market prices:** `/learn.php` has free farming advice articles (admins write them under *Admin → Articles*), and `/prices.php` shows average traded and asking prices from real Agriplex orders and listings.
 
 ### AI photo checks
 
@@ -186,7 +200,8 @@ Before going live, confirm with Paynow: which statuses mean "paid" (set in `payn
 
 ```
 config/        App, database and payment settings (config.local.php overrides)
-cron/          Scheduled jobs (auto-confirm deliveries)
+cron/          Scheduled jobs (auto-confirm deliveries, send SMS/WhatsApp)
+lang/          Interface strings: English, chiShona, isiNdebele
 database/      schema.sql, migrations/, install.php and migrate.php
 includes/      Bootstrap, auth, marketplace, escrow, disputes & ratings, layout
 includes/payments/  Payment gateway interface, Paynow and sandbox gateways

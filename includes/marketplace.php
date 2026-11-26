@@ -152,6 +152,10 @@ function start_negotiation(array $listing, array $buyer, ?float $price, ?float $
         ->execute([$listing['id'], $buyer['id'], $listing['seller_id']]);
     $negId = (int) $pdo->lastInsertId();
     add_offer($negId, (int) $buyer['id'], $price, $quantity, $grade, $message);
+    notify((int) $listing['seller_id'], 'offer_received', [
+        'listing' => $listing['title'], 'qty' => qty($quantity) . ' ' . $listing['unit'], 'price' => money($price),
+        'buyer' => $buyer['organization'] ?: $buyer['name'],
+    ], '/negotiation.php?id=' . $negId);
     $pdo->commit();
 
     return [null, $negId];
@@ -159,6 +163,9 @@ function start_negotiation(array $listing, array $buyer, ?float $price, ?float $
 
 function add_offer(int $negId, int $fromUserId, float $price, float $quantity, string $grade, string $message): void
 {
+    if ($agent = acting_agent()) {
+        $message = trim($message . ' [sent by field agent ' . $agent['name'] . ']');
+    }
     db()->prepare(
         'INSERT INTO negotiation_offers (negotiation_id, from_user_id, price_per_unit, quantity, quality_grade, message)
          VALUES (?, ?, ?, ?, ?, ?)'
@@ -190,7 +197,15 @@ function counter_offer(array $neg, array $user, ?float $price, ?float $quantity,
         return $err;
     }
     add_offer((int) $neg['id'], (int) $user['id'], $price, $quantity, $grade, $message);
+    notify(negotiation_counterparty($neg, $user), 'counter_offer', [
+        'listing' => $neg['listing_title'], 'qty' => qty($quantity) . ' ' . $neg['unit'], 'price' => money($price),
+    ], '/negotiation.php?id=' . $neg['id']);
     return null;
+}
+
+function negotiation_counterparty(array $neg, array $user): int
+{
+    return (int) ((int) $user['id'] === (int) $neg['buyer_id'] ? $neg['seller_id'] : $neg['buyer_id']);
 }
 
 function reject_negotiation(array $neg, array $user): ?string
@@ -199,6 +214,7 @@ function reject_negotiation(array $neg, array $user): ?string
         return 'You cannot reject this offer.';
     }
     db()->prepare("UPDATE negotiations SET status = 'rejected' WHERE id = ? AND status = 'open'")->execute([$neg['id']]);
+    notify(negotiation_counterparty($neg, $user), 'offer_rejected', ['listing' => $neg['listing_title']], '/negotiation.php?id=' . $neg['id']);
     return null;
 }
 
@@ -268,6 +284,7 @@ function accept_offer(array $neg, array $user): array
 
         $pdo->prepare("UPDATE negotiations SET status = 'accepted' WHERE id = ?")->execute([$n['id']]);
         log_order_status($orderId, null, 'agreed', (int) $user['id'], 'Offer accepted');
+        notify(negotiation_counterparty($neg, $user), 'offer_accepted', ['listing' => $listing['title'], 'order' => $orderId], '/order.php?id=' . $orderId);
 
         $pdo->commit();
         return [null, $orderId];
@@ -408,6 +425,18 @@ function perform_order_action(array $order, array $user, string $action, string 
 
         $pdo->prepare('UPDATE orders SET status = ? WHERE id = ?')->execute([$to, $current['id']]);
         log_order_status((int) $current['id'], $from, $to, (int) $user['id'], $note);
+        $link = '/order.php?id=' . $current['id'];
+        if ($to === 'in_transit') {
+            notify((int) $current['buyer_id'], 'order_dispatched', ['order' => $current['id']], $link);
+        } elseif ($to === 'settled') {
+            notify((int) $current['seller_id'], 'payment_released', ['order' => $current['id'], 'amount' => money($current['total_amount'])], $link);
+        } elseif ($to === 'cancelled') {
+            foreach ([(int) $current['buyer_id'], (int) $current['seller_id']] as $uid) {
+                if ($uid !== (int) $user['id']) {
+                    notify($uid, 'order_cancelled', ['order' => $current['id']], $link);
+                }
+            }
+        }
         $pdo->commit();
         return null;
     } catch (Throwable $e) {
@@ -427,6 +456,7 @@ function mark_order_delivered_locked(array $order, int $userId, string $note = '
         ->execute([$order['id']]);
     log_order_status((int) $order['id'], $order['status'], 'delivered', $userId,
         trim($note . ' Buyer has ' . $hours . ' hours to confirm or raise a dispute.'));
+    notify((int) $order['buyer_id'], 'order_delivered', ['order' => $order['id'], 'hours' => $hours], '/order.php?id=' . $order['id']);
 }
 
 /** Return an order's quantity to its listing (on cancellation). */
@@ -442,6 +472,9 @@ function restore_listing_quantity(array $order): void
 
 function log_order_status(int $orderId, ?string $from, string $to, ?int $by, string $note = ''): void
 {
+    if ($by !== null && ($agent = acting_agent())) {
+        $note = trim($note . ' [done by field agent ' . $agent['name'] . ']');
+    }
     db()->prepare('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by, note) VALUES (?, ?, ?, ?, ?)')
         ->execute([$orderId, $from, $to, $by, $note !== '' ? mb_substr($note, 0, 500) : null]);
 }

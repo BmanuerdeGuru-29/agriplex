@@ -2,6 +2,7 @@
 require __DIR__ . '/../includes/bootstrap.php';
 
 $me = require_login();
+$assisted = acting_agent() !== null;
 $errors = [];
 $form = [
     'name'           => (string) $me['name'],
@@ -22,11 +23,36 @@ $vehicle = [
     'provinces'    => $tprof['provinces'] ?? [],
 ];
 
-if (is_post()) {
+if (is_post() && input('action') === 'password') {
+    csrf_check();
+    if ($assisted) {
+        $errors[] = 'Passwords cannot be changed in assisted mode. Ask the farmer to change it on their own phone.';
+    } elseif (!password_verify((string) ($_POST['current_password'] ?? ''), $me['password_hash'])) {
+        $errors[] = 'Your current password is not correct.';
+    } elseif (strlen((string) ($_POST['new_password'] ?? '')) < 8) {
+        $errors[] = 'Use at least 8 characters for the new password.';
+    } elseif ($_POST['new_password'] !== ($_POST['confirm_password'] ?? '')) {
+        $errors[] = 'The new passwords do not match.';
+    } else {
+        db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash((string) $_POST['new_password'], PASSWORD_DEFAULT), $me['id']]);
+        session_regenerate_id(true);
+        flash('success', 'Password changed.');
+        redirect('/profile.php');
+    }
+} elseif (is_post()) {
     csrf_check();
     foreach (array_keys($form) as $k) {
         $form[$k] = input($k);
     }
+    if ($assisted) {
+        // Payout details are sensitive: only the account owner can change them.
+        $form['payout_method']  = (string) $me['payout_method'];
+        $form['payout_account'] = (string) $me['payout_account'];
+        $form['payout_name']    = (string) $me['payout_name'];
+    }
+    $language = array_key_exists(input('language'), LANGUAGES) ? input('language') : $me['language'];
+    $notifySms = !empty($_POST['notify_sms']) ? 1 : 0;
+    $notifyWa  = !empty($_POST['notify_whatsapp']) ? 1 : 0;
     if (mb_strlen($form['name']) < 2 || mb_strlen($form['name']) > 120) {
         $errors[] = 'Enter your full name.';
     }
@@ -75,15 +101,27 @@ if (is_post()) {
         }
     }
 
+    // Keep phone login in step with the phone number, if it is valid and not used by someone else.
+    $loginPhone = normalise_zw_mobile($form['phone']);
+    if ($loginPhone !== null) {
+        $taken = db()->prepare('SELECT 1 FROM users WHERE login_phone = ? AND id <> ?');
+        $taken->execute([$loginPhone, $me['id']]);
+        if ($taken->fetchColumn()) {
+            $errors[] = 'That mobile number is already used to log in to another account.';
+        }
+    }
+
     if (!$errors) {
         db()->prepare(
-            'UPDATE users SET name = ?, organization = ?, phone = ?, district = ?, state = ?,
-                              payout_method = ?, payout_account = ?, payout_name = ?
+            'UPDATE users SET name = ?, organization = ?, phone = ?, login_phone = ?, district = ?, state = ?,
+                              payout_method = ?, payout_account = ?, payout_name = ?, language = ?, notify_sms = ?, notify_whatsapp = ?
              WHERE id = ?'
         )->execute([
-            $form['name'], $form['organization'] ?: null, $form['phone'] ?: null, $form['district'], $form['state'],
-            $form['payout_method'] ?: null, $form['payout_account'] ?: null, $form['payout_name'] ?: null, $me['id'],
+            $form['name'], $form['organization'] ?: null, $form['phone'] ?: null, $loginPhone, $form['district'], $form['state'],
+            $form['payout_method'] ?: null, $form['payout_account'] ?: null, $form['payout_name'] ?: null,
+            $language, $notifySms, $notifyWa, $me['id'],
         ]);
+        $_SESSION['lang'] = $language;
         flash('success', 'Profile saved.');
         redirect('/profile.php');
     }
@@ -148,7 +186,25 @@ require __DIR__ . '/../includes/header.php';
             </fieldset>
         <?php endif; ?>
 
-        <?php if ($me['role'] !== 'admin'): ?>
+        <h2>Language and alerts</h2>
+        <div class="grid-3">
+            <label><?= e(t('nav.language')) ?>
+                <select name="language">
+                    <?php foreach (LANGUAGES as $code => $label): ?>
+                        <option value="<?= e($code) ?>" <?= $me['language'] === $code ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label class="radio-row"><input type="checkbox" name="notify_sms" value="1" <?= (int) $me['notify_sms'] ? 'checked' : '' ?>> SMS alerts</label>
+            <label class="radio-row"><input type="checkbox" name="notify_whatsapp" value="1" <?= (int) $me['notify_whatsapp'] ? 'checked' : '' ?>> WhatsApp alerts</label>
+        </div>
+        <p class="muted small">Alerts go to your mobile number for offers, payments, deliveries and payouts. Shona and Ndebele translations are being reviewed and some pages are still in English.</p>
+
+        <?php if ($me['role'] !== 'admin' && $assisted): ?>
+            <h2>Payout details</h2>
+            <p class="flash flash-info">Payout details can only be changed by the farmer, not in assisted mode.
+                Current: <?= e($me['payout_method'] ? (PAYOUT_METHODS[$me['payout_method']] ?? $me['payout_method']) . ' ' . $me['payout_account'] : 'not set') ?></p>
+        <?php elseif ($me['role'] !== 'admin'): ?>
             <h2>Payout details</h2>
             <p class="muted small">
                 <?= $me['role'] === 'buyer'
@@ -175,4 +231,20 @@ require __DIR__ . '/../includes/header.php';
         <button class="btn" type="submit">Save profile</button>
     </form>
 </section>
+
+<?php if (!$assisted): ?>
+<section class="card medium">
+    <h2>Change password</h2>
+    <form method="post">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="password">
+        <div class="grid-3">
+            <label>Current password <input type="password" name="current_password" required autocomplete="current-password"></label>
+            <label>New password <input type="password" name="new_password" required minlength="8" autocomplete="new-password"></label>
+            <label>Confirm new password <input type="password" name="confirm_password" required minlength="8" autocomplete="new-password"></label>
+        </div>
+        <button class="btn btn-outline" type="submit">Change password</button>
+    </form>
+</section>
+<?php endif; ?>
 <?php require __DIR__ . '/../includes/footer.php'; ?>

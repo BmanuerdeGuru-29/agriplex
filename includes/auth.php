@@ -5,6 +5,24 @@
 
 declare(strict_types=1);
 
+/**
+ * The field agent behind the current session when they are working on a
+ * farmer's account in assisted mode, or null.
+ */
+function acting_agent(): ?array
+{
+    static $agent = false;
+    if ($agent === false) {
+        $agent = null;
+        if (!empty($_SESSION['acting_agent_id'])) {
+            $s = db()->prepare("SELECT * FROM users WHERE id = ? AND role = 'agent' AND status = 'active'");
+            $s->execute([$_SESSION['acting_agent_id']]);
+            $agent = $s->fetch() ?: null;
+        }
+    }
+    return $agent;
+}
+
 function current_user(): ?array
 {
     static $user = false;
@@ -61,8 +79,12 @@ function attempt_login(string $email, string $password): ?string
         return 'Too many failed attempts. Please wait a few minutes and try again.';
     }
 
-    $stmt = db()->prepare('SELECT * FROM users WHERE email = ?');
-    $stmt->execute([mb_strtolower($email)]);
+    // Log in with an email address or a Zimbabwean mobile number.
+    $phone = str_contains($email, '@') ? null : normalise_zw_mobile($email);
+    $stmt = $phone !== null
+        ? db()->prepare('SELECT * FROM users WHERE login_phone = ?')
+        : db()->prepare('SELECT * FROM users WHERE email = ?');
+    $stmt->execute([$phone ?? mb_strtolower($email)]);
     $user = $stmt->fetch();
 
     if (!$user || !password_verify($password, $user['password_hash'])) {
@@ -71,7 +93,7 @@ function attempt_login(string $email, string $password): ?string
             $_SESSION['login_lock_until'] = time() + 300;
             $_SESSION['login_failures'] = 0;
         }
-        return 'Incorrect email or password.';
+        return 'Incorrect email/phone or password.';
     }
     if ($user['status'] !== 'active') {
         return 'This account has been suspended. Please contact support.';
@@ -84,6 +106,10 @@ function attempt_login(string $email, string $password): ?string
 
     session_regenerate_id(true);
     $_SESSION['user_id'] = (int) $user['id'];
+    unset($_SESSION['acting_agent_id'], $_SESSION['agent_session_id']);
+    if (empty($_SESSION['lang']) || $user['language'] !== 'en') {
+        $_SESSION['lang'] = $user['language'];
+    }
     unset($_SESSION['login_failures'], $_SESSION['login_lock_until']);
     db()->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')->execute([$user['id']]);
     return null;
@@ -91,6 +117,9 @@ function attempt_login(string $email, string $password): ?string
 
 function logout(): void
 {
+    if (!empty($_SESSION['agent_session_id'])) {
+        db()->prepare('UPDATE agent_sessions SET ended_at = NOW() WHERE id = ? AND ended_at IS NULL')->execute([$_SESSION['agent_session_id']]);
+    }
     $_SESSION = [];
     if (ini_get('session.use_cookies')) {
         $p = session_get_cookie_params();

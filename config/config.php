@@ -79,6 +79,20 @@ $config = [
         'diagnoses_per_hour' => 20,  // per user, for the free crop doctor
     ],
 
+    // SMS / WhatsApp notifications. 'log' writes to storage/logs/messages.log.
+    // Queued messages are sent by cron/send_messages.php.
+    'messaging' => [
+        'enabled' => true,
+        'driver'  => getenv('AGRIPLEX_MESSAGING_DRIVER') ?: 'log',
+        'log_dir' => __DIR__ . '/../storage/logs',
+        'twilio'  => [
+            'account_sid'   => getenv('AGRIPLEX_TWILIO_SID') ?: '',
+            'auth_token'    => getenv('AGRIPLEX_TWILIO_TOKEN') ?: '',
+            'sms_from'      => getenv('AGRIPLEX_TWILIO_SMS_FROM') ?: '',      // e.g. +1415... or an approved sender ID
+            'whatsapp_from' => getenv('AGRIPLEX_TWILIO_WHATSAPP_FROM') ?: '', // e.g. +14155238886
+        ],
+    ],
+
     'storage' => [
         // Private files (dispute evidence). Kept outside public/ and served with access checks.
         'dispute_dir' => __DIR__ . '/../storage/disputes',

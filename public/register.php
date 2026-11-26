@@ -55,12 +55,20 @@ if (is_post()) {
     }
 
     if (!$errors) {
+        // Allow phone login when the mobile number is valid and not already used.
+        $loginPhone = normalise_zw_mobile($form['phone']);
+        if ($loginPhone !== null) {
+            $taken = db()->prepare('SELECT 1 FROM users WHERE login_phone = ?');
+            $taken->execute([$loginPhone]);
+            $loginPhone = $taken->fetchColumn() ? null : $loginPhone;
+        }
         db()->prepare(
-            'INSERT INTO users (role, name, organization, email, phone, password_hash, district, state)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO users (role, name, organization, email, phone, login_phone, password_hash, district, state, language)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $form['role'], $form['name'], $form['organization'] ?: null, $form['email'],
-            $form['phone'] ?: null, password_hash($password, PASSWORD_DEFAULT), $form['district'], $form['state'],
+            $form['phone'] ?: null, $loginPhone, password_hash($password, PASSWORD_DEFAULT), $form['district'], $form['state'],
+            current_language(),
         ]);
         attempt_login($form['email'], $password);
         flash('success', 'Welcome to Agriplex, ' . $form['name'] . '!');

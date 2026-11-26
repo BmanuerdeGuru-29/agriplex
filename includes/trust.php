@@ -95,6 +95,7 @@ function raise_dispute(array $order, array $buyer, string $reason, string $descr
         // Funds stay frozen in escrow; stop the auto-confirm timer.
         $pdo->prepare("UPDATE orders SET status = 'disputed', auto_confirm_at = NULL WHERE id = ?")->execute([$current['id']]);
         log_order_status((int) $current['id'], $current['status'], 'disputed', (int) $buyer['id'], 'Dispute raised: ' . DISPUTE_REASONS[$reason]);
+        notify((int) $current['seller_id'], 'dispute_raised', ['order' => $current['id']], '/dispute.php?id=' . $disputeId);
         $pdo->commit();
         if ($photoName) {
             ai_grade_dispute_photo((int) $current['id'], $messageId, $photoName, (int) $buyer['id']);
@@ -189,6 +190,9 @@ function resolve_dispute(array $dispute, array $admin, string $resolution, ?floa
             mb_substr($note, 0, 1000), $admin['id'], $dispute['id'],
         ]);
         log_order_status((int) $order['id'], 'disputed', $to, (int) $admin['id'], $summary . ' ' . $note);
+        foreach ([(int) $order['buyer_id'], (int) $order['seller_id']] as $uid) {
+            notify($uid, 'dispute_resolved', ['order' => $order['id']], '/dispute.php?id=' . $dispute['id']);
+        }
         $pdo->commit();
         return null;
     } catch (Throwable $e) {

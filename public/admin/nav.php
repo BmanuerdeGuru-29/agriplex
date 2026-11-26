@@ -14,6 +14,7 @@ $adminLinks = [
     'deliveries.php' => 'Deliveries',
     'disputes.php' => 'Disputes' . ($openDisputes ? " ($openDisputes)" : ''),
     'payments.php' => 'Payments',
+    'articles.php' => 'Articles',
     'payouts.php'  => 'Payouts' . ($pendingPayouts ? " ($pendingPayouts)" : ''),
 ];
 ?>

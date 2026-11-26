@@ -12,21 +12,23 @@ $stats = db()->query(
             (SELECT COUNT(*) FROM users WHERE role = 'buyer') AS buyers"
 )->fetch();
 
+$articles = published_articles(null, 3);
+
 require __DIR__ . '/../includes/header.php';
 ?>
 <section class="hero">
     <div>
-        <h1>Sell your harvest with confidence.<br>Buy direct from farmers.</h1>
-        <p class="lead">Agriplex connects farmers and co-operatives with buyers and transporters. Agree price and quality up front, track every order from payment to delivery.</p>
+        <h1><?= e(t('home.title')) ?></h1>
+        <p class="lead"><?= e(t('home.lead')) ?></p>
         <form class="hero-search" action="<?= e(url('/listings.php')) ?>" method="get">
-            <input type="search" name="q" placeholder="Search onions, grapes, wheat…" aria-label="Search produce">
-            <button class="btn" type="submit">Search</button>
+            <input type="search" name="q" placeholder="<?= e(t('home.search')) ?>" aria-label="<?= e(t('home.search')) ?>">
+            <button class="btn" type="submit"><?= e(t('home.search_btn')) ?></button>
         </form>
-        <p class="small">🌿 Free for farmers: <a href="<?= e(url('/crop_doctor.php')) ?>">check your crop for diseases with a photo</a>.</p>
+        <p class="small">🌿 <a href="<?= e(url('/crop_doctor.php')) ?>"><?= e(t('home.crop_doctor')) ?></a></p>
         <?php if (!current_user()): ?>
             <p class="hero-actions">
-                <a class="btn btn-outline" href="<?= e(url('/register.php', ['role' => 'farmer'])) ?>">I'm a farmer / co-op</a>
-                <a class="btn btn-outline" href="<?= e(url('/register.php', ['role' => 'buyer'])) ?>">I'm a buyer</a>
+                <a class="btn btn-outline" href="<?= e(url('/register.php', ['role' => 'farmer'])) ?>"><?= e(t('home.im_farmer')) ?></a>
+                <a class="btn btn-outline" href="<?= e(url('/register.php', ['role' => 'buyer'])) ?>"><?= e(t('home.im_buyer')) ?></a>
             </p>
         <?php endif; ?>
     </div>
@@ -38,19 +40,18 @@ require __DIR__ . '/../includes/header.php';
 </section>
 
 <section class="how-it-works">
-    <h2>How it works</h2>
+    <h2><?= e(t('home.how')) ?></h2>
     <ol class="steps">
-        <li><strong>List</strong><span>Farmers and co-operatives list produce with quantity, grade and price.</span></li>
-        <li><strong>Negotiate</strong><span>Buyers make offers; both sides counter until terms are agreed.</span></li>
-        <li><strong>Pay securely</strong><span>The buyer pays with EcoCash, OneMoney or card via Paynow. Agriplex holds the money, so the farmer knows it is secured before dispatching.</span></li>
-        <li><strong>Deliver &amp; release</strong><span>The buyer confirms delivery and the payment is released. Problems go to a fair dispute process.</span></li>
+        <?php for ($i = 1; $i <= 4; $i++): ?>
+            <li><strong><?= e(t("home.step$i")) ?></strong><span><?= e(t("home.step{$i}_text")) ?></span></li>
+        <?php endfor; ?>
     </ol>
 </section>
 
 <section>
     <div class="section-head">
-        <h2>Fresh on the marketplace</h2>
-        <a href="<?= e(url('/listings.php')) ?>">View all →</a>
+        <h2><?= e(t('home.fresh')) ?></h2>
+        <a href="<?= e(url('/listings.php')) ?>"><?= e(t('home.view_all')) ?></a>
     </div>
     <?php if ($latest): ?>
         <div class="listing-grid">
@@ -60,4 +61,22 @@ require __DIR__ . '/../includes/header.php';
         <p class="empty">No listings yet. Farmers can <a href="<?= e(url('/register.php', ['role' => 'farmer'])) ?>">join</a> and post the first one.</p>
     <?php endif; ?>
 </section>
+
+<?php if ($articles): ?>
+    <section>
+        <div class="section-head">
+            <h2><?= e(t('home.learn')) ?></h2>
+            <a href="<?= e(url('/learn.php')) ?>"><?= e(t('home.view_all')) ?></a>
+        </div>
+        <div class="article-grid">
+            <?php foreach ($articles as $a): ?>
+                <article class="card article-card">
+                    <span class="tag"><?= e(ARTICLE_CATEGORIES[$a['category']]) ?></span>
+                    <h3><a href="<?= e(url('/article.php', ['slug' => $a['slug']])) ?>"><?= e($a['title']) ?></a></h3>
+                    <p class="muted small"><?= e($a['summary']) ?></p>
+                </article>
+            <?php endforeach; ?>
+        </div>
+    </section>
+<?php endif; ?>
 <?php require __DIR__ . '/../includes/footer.php'; ?>

@@ -242,6 +242,7 @@ function place_bid(array $job, array $transporter, ?float $amount, string $eta, 
         "INSERT INTO delivery_bids (job_id, transporter_id, amount, pickup_eta, message) VALUES (?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE amount = VALUES(amount), pickup_eta = VALUES(pickup_eta), message = VALUES(message), status = 'active'"
     )->execute([$job['id'], $transporter['id'], round($amount, 2), $d->format('Y-m-d'), $message !== '' ? mb_substr($message, 0, 1000) : null]);
+    notify((int) $job['buyer_id'], 'new_bid', ['amount' => money((float) $amount + transport_margin_for((float) $amount)), 'job' => $job['id']], '/job.php?id=' . $job['id']);
     return null;
 }
 
@@ -272,6 +273,7 @@ function accept_bid(array $job, array $buyer, int $bidId): ?string
     }
     db()->prepare("UPDATE delivery_bids SET status = 'accepted' WHERE id = ?")->execute([$bid['id']]);
     log_delivery_event((int) $job['id'], (int) $buyer['id'], 'awaiting_payment', 'Bid of ' . money($bid['amount']) . ' accepted');
+    notify((int) $bid['transporter_id'], 'bid_accepted', ['job' => $job['id']], '/job.php?id=' . $job['id']);
     return null;
 }
 
@@ -314,6 +316,7 @@ function apply_transport_payment_locked(array $payment, array $order): string
         db()->prepare("UPDATE delivery_jobs SET status = 'assigned' WHERE id = ?")->execute([$job['id']]);
         db()->prepare("UPDATE delivery_bids SET status = 'rejected' WHERE job_id = ? AND status = 'active'")->execute([$job['id']]);
         log_delivery_event((int) $job['id'], null, 'assigned', 'Transport payment of ' . money($payment['amount']) . ' received; transporter assigned');
+        notify((int) $job['transporter_id'], 'job_assigned', ['job' => $job['id'], 'pickup' => $job['pickup_district']], '/job.php?id=' . $job['id']);
         return 'transport paid, job assigned';
     }
     db()->prepare('UPDATE payments SET held_at = NOW() WHERE id = ?')->execute([$payment['id']]);
@@ -363,6 +366,7 @@ function transporter_update(array $job, array $transporter, string $action, stri
             $pdo->prepare("UPDATE delivery_jobs SET status = 'picked_up', picked_up_at = NOW() WHERE id = ?")->execute([$job['id']]);
             $pdo->prepare("UPDATE orders SET status = 'in_transit' WHERE id = ?")->execute([$order['id']]);
             log_order_status((int) $order['id'], 'paid', 'in_transit', (int) $transporter['id'], trim('Collected by transporter. ' . $note));
+            notify((int) $order['buyer_id'], 'collected', ['order' => $order['id']], '/order.php?id=' . $order['id']);
             log_delivery_event((int) $job['id'], (int) $transporter['id'], 'picked_up', $note, $photoName);
         } else {
             $pdo->prepare("UPDATE delivery_jobs SET status = 'delivered', delivered_at = NOW() WHERE id = ?")->execute([$job['id']]);

@@ -270,6 +270,7 @@ function apply_payment_event(array $event): string
                     $pdo->prepare("UPDATE orders SET status = 'paid' WHERE id = ?")->execute([$order['id']]);
                     log_order_status((int) $order['id'], 'agreed', 'paid', null,
                         'Payment of ' . money($payment['amount']) . ' received via ' . method_label($payment['method']) . ' (' . $payment['provider_ref'] . ')');
+                    notify((int) $order['seller_id'], 'order_paid', ['order' => $order['id'], 'amount' => money($order['total_amount'])], '/order.php?id=' . $order['id']);
                     $note = 'funds held, order paid';
                 } else {
                     // Order cancelled or already paid while the buyer was paying: return the money.
@@ -405,6 +406,7 @@ function create_payout(array $payment, array $order, string $type, float $amount
     }
     if (!$result['pending']) {
         db()->prepare("UPDATE payouts SET status = 'paid', reference = ?, completed_at = NOW() WHERE id = ?")->execute([$result['ref'], $payoutId]);
+        notify($recipientId, 'payout_sent', ['amount' => money($amount), 'destination' => $destination, 'ref' => $result['ref']], '/order.php?id=' . $order['id']);
         record_payment_event((int) $payment['id'], (string) $result['ref'], $type . '.sent', 'outbound', null, money($amount) . ' to ' . $destination);
     }
     return null;
@@ -422,7 +424,14 @@ function complete_payout(int $payoutId, array $admin, string $reference, string 
     $s = db()->prepare("UPDATE payouts SET status = 'paid', reference = ?, note = CONCAT_WS(' | ', note, NULLIF(?, '')), completed_at = NOW(), completed_by = ?
                         WHERE id = ? AND status IN ('pending', 'failed')");
     $s->execute([mb_substr($reference, 0, 100), mb_substr($note, 0, 200), $admin['id'], $payoutId]);
-    return $s->rowCount() ? null : 'This payout is not pending.';
+    if (!$s->rowCount()) {
+        return 'This payout is not pending.';
+    }
+    $p = db()->prepare('SELECT * FROM payouts WHERE id = ?');
+    $p->execute([$payoutId]);
+    $po = $p->fetch();
+    notify((int) $po['recipient_id'], 'payout_sent', ['amount' => money($po['amount']), 'destination' => $po['destination'], 'ref' => $po['reference']], '/order.php?id=' . $po['order_id']);
+    return null;
 }
 
 /** Admin marks a manual payout as failed (e.g. wrong number); it can be retried later. */
@@ -462,6 +471,7 @@ function auto_confirm_due_orders(): int
             }
             $pdo->prepare("UPDATE orders SET status = 'settled' WHERE id = ?")->execute([$id]);
             log_order_status((int) $id, 'delivered', 'settled', null, 'Confirmation window ended with no dispute; payment released to seller');
+            notify((int) $order['seller_id'], 'payment_released', ['order' => $id, 'amount' => money($order['total_amount'])], '/order.php?id=' . $id);
             $pdo->commit();
             $done++;
         } catch (Throwable $e) {

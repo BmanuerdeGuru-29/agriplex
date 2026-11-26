@@ -68,12 +68,17 @@ Goal: use photos to settle quality questions and help farmers act early on crop 
 
 ## Phase 5 — Reach and content
 
-Goal: work for farmers with low literacy and limited connectivity.
+Goal: work for farmers with low literacy, no email and limited connectivity.
 
-- [ ] Field-agent accounts that onboard and list on behalf of farmers
-- [ ] Local-language interface
-- [ ] WhatsApp / SMS notifications for offers, payments and deliveries
-- [ ] Agricultural content: farming tips, market prices, advisory articles (free)
+- [x] Field-agent accounts (created by admins) that register farmers by phone, with a one-time starting PIN
+- [x] Assisted mode: an agent works inside a farmer's account to list produce and answer offers, with a banner, an audit trail and no access to payout details or passwords
+- [x] Log in with a mobile number as well as email; email optional for agent-registered farmers
+- [x] Interface in English, chiShona and isiNdebele (navigation, home, dashboard, crop doctor, notifications); other pages fall back to English
+- [x] Notifications for offers, payments, deliveries, disputes, payouts and transport: in-app bell plus SMS / WhatsApp in the user's language (`cron/send_messages.php`; log driver or Twilio)
+- [x] Farming advice articles (admin editor, categories, languages) and a market prices page built from real Agriplex trades
+- [ ] **Before launch:** native-speaker review of the Shona and Ndebele translations, and translation of the remaining pages
+- [ ] USSD menu for feature phones (check prices, accept offers)
+- [ ] Agent commissions and performance reporting
 
 ## Phase 6 — Revenue and partnerships
 

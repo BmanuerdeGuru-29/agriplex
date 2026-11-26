@@ -44,13 +44,13 @@ $history = db()->prepare("SELECT * FROM ai_assessments WHERE user_id = ? AND kin
 $history->execute([$me['id']]);
 $history = $history->fetchAll();
 
-$pageTitle = 'Crop doctor';
+$pageTitle = t('doctor.title');
 require __DIR__ . '/../includes/header.php';
 ?>
 <div class="page-head">
     <div>
-        <h1>🌿 Crop doctor</h1>
-        <p class="muted">Free disease and pest screening from a photo. A first opinion to help you act early, not a replacement for your Agritex extension officer.</p>
+        <h1>🌿 <?= e(t('doctor.title')) ?></h1>
+        <p class="muted"><?= e(t('doctor.lead')) ?></p>
     </div>
 </div>
 
@@ -60,11 +60,11 @@ require __DIR__ . '/../includes/header.php';
 
         <?php if ($result): $r = $result['result']; ?>
             <div class="card">
-                <h2><?= $r['healthy'] === true ? '✅ No obvious problems found' : ($r['healthy'] === false ? '⚠️ Possible problems found' : 'Could not assess this photo') ?></h2>
+                <h2><?= $r['healthy'] === true ? '✅ ' . e(t('doctor.healthy')) : ($r['healthy'] === false ? '⚠️ ' . e(t('doctor.problems')) : e(t('doctor.unclear'))) ?></h2>
                 <p><?= e($result['summary']) ?></p>
                 <?php if (!empty($r['note'])): ?><p class="muted small"><?= e($r['note']) ?></p><?php endif; ?>
                 <?php if (!empty($r['conditions'])): ?>
-                    <h3>What it could be</h3>
+                    <h3><?= e(t('doctor.could_be')) ?></h3>
                     <ul class="condition-list">
                         <?php foreach ($r['conditions'] as $c): ?>
                             <li><strong><?= e($c['name']) ?></strong> <span class="badge badge-<?= e(str_replace(' ', '_', $c['likelihood'])) ?>"><?= e(ucfirst($c['likelihood'])) ?></span><br><span class="muted small"><?= e($c['evidence']) ?></span></li>
@@ -72,7 +72,7 @@ require __DIR__ . '/../includes/header.php';
                     </ul>
                 <?php endif; ?>
                 <?php if (!empty($r['actions'])): ?>
-                    <h3>What to do</h3>
+                    <h3><?= e(t('doctor.todo')) ?></h3>
                     <ol>
                         <?php foreach ($r['actions'] as $a): ?><li><?= e($a) ?></li><?php endforeach; ?>
                     </ol>
@@ -85,28 +85,28 @@ require __DIR__ . '/../includes/header.php';
         <?php endif; ?>
 
         <div class="card">
-            <h2>Check a plant</h2>
+            <h2><?= e(t('doctor.check')) ?></h2>
             <form method="post" enctype="multipart/form-data">
                 <?= csrf_field() ?>
-                <label>Crop
+                <label><?= e(t('doctor.crop')) ?>
                     <select name="crop">
-                        <option value="">Not sure / other</option>
+                        <option value=""><?= e(t('doctor.not_sure')) ?></option>
                         <?php foreach ($crops as $c): ?>
                             <option value="<?= e($c) ?>" <?= $crop === $c ? 'selected' : '' ?>><?= e($c) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </label>
-                <label>Photo of the affected leaf or plant
+                <label><?= e(t('doctor.photo')) ?>
                     <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" capture="environment" required>
                 </label>
-                <button class="btn" type="submit">Check my crop</button>
+                <button class="btn" type="submit"><?= e(t('doctor.submit')) ?></button>
             </form>
-            <p class="muted small">Tips: photograph one affected leaf close up, in daylight, against a plain background. Include both sides of the leaf if you can.</p>
+            <p class="muted small"><?= e(t('doctor.tips')) ?></p>
         </div>
     </section>
 
     <aside class="card">
-        <h2>Your recent checks</h2>
+        <h2><?= e(t('doctor.history')) ?></h2>
         <?php if ($history): ?>
             <ul class="todo-list">
                 <?php foreach ($history as $h): ?>
@@ -118,7 +118,7 @@ require __DIR__ . '/../includes/header.php';
                 <?php endforeach; ?>
             </ul>
         <?php else: ?>
-            <p class="muted">No checks yet.</p>
+            <p class="muted"><?= e(t('doctor.none')) ?></p>
         <?php endif; ?>
     </aside>
 </div>

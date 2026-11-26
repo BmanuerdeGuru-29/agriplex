@@ -31,12 +31,15 @@ header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 
 require __DIR__ . '/helpers.php';
+require __DIR__ . '/i18n.php';
+require __DIR__ . '/notify.php';
 require __DIR__ . '/auth.php';
 require __DIR__ . '/marketplace.php';
 require __DIR__ . '/escrow.php';
 require __DIR__ . '/trust.php';
 require __DIR__ . '/transport.php';
 require __DIR__ . '/ai.php';
+require __DIR__ . '/content.php';
 
 function config(string $key, $default = null)
 {

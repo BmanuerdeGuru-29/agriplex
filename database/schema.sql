@@ -10,6 +10,10 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- Tables added by later migrations (dropped here so a reinstall is clean)
 DROP TABLE IF EXISTS schema_migrations;
 DROP TABLE IF EXISTS ai_assessments;
+DROP TABLE IF EXISTS outbound_messages;
+DROP TABLE IF EXISTS notifications;
+DROP TABLE IF EXISTS agent_sessions;
+DROP TABLE IF EXISTS articles;
 DROP TABLE IF EXISTS payouts;
 DROP TABLE IF EXISTS delivery_events;
 DROP TABLE IF EXISTS delivery_bids;

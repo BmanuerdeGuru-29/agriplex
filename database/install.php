@@ -15,6 +15,8 @@
  *   buyer@agriplex.test        buyer
  *   transporter@agriplex.test  transporter (5 t truck)
  *   transporter2@agriplex.test transporter (refrigerated)
+ *   agent@agriplex.test        field agent
+ *   0770000008 (phone login)   farmer registered by the agent, no email
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -67,16 +69,21 @@ $users = [
     ['buyer',       'Farai Ndlovu',   'Harare Fresh Produce Traders',     'buyer@agriplex.test',       '0770000004', 'Harare',   'Harare',             'ecocash', '0770000004', 'Farai Ndlovu'],
     ['transporter', 'Tinashe Banda',  'Banda Haulage',                    'transporter@agriplex.test', '0780000005', 'Marondera','Mashonaland East',   'ecocash', '0780000005', 'Tinashe Banda'],
     ['transporter', 'Nyasha Dube',    'ColdLink Logistics',               'transporter2@agriplex.test','0770000006', 'Mutare',   'Manicaland',         'bank',    '1234567890', 'ColdLink Logistics, CBZ Mutare'],
+    ['agent',       'Kudzai Sibanda', 'Mutoko Farmers Union',             'agent@agriplex.test',       '0770000007', 'Mutoko',   'Mashonaland East',   null,      null,         null],
+    // Registered by the field agent: no email, logs in with phone 0770000008.
+    ['farmer',      'Chipo Mutasa',   null,                               null,                        '0770000008', 'Mutoko',   'Mashonaland East',   'ecocash', '0770000008', 'Chipo Mutasa'],
 ];
 $insUser = $pdo->prepare(
-    'INSERT INTO users (role, name, organization, email, phone, password_hash, district, state, payout_method, payout_account, payout_name)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO users (role, name, organization, email, phone, login_phone, password_hash, district, state, payout_method, payout_account, payout_name, language)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 );
 $ids = [];
 foreach ($users as $u) {
-    $insUser->execute([$u[0], $u[1], $u[2], $u[3], $u[4], $hash, $u[5], $u[6], $u[7], $u[8], $u[9]]);
-    $ids[$u[3]] = (int) $pdo->lastInsertId();
+    $insUser->execute([$u[0], $u[1], $u[2], $u[3], $u[4], $u[4], $hash, $u[5], $u[6], $u[7], $u[8], $u[9], $u[3] === null ? 'sn' : 'en']);
+    $ids[$u[3] ?? $u[4]] = (int) $pdo->lastInsertId();
 }
+
+$pdo->prepare('UPDATE users SET agent_id = ? WHERE id = ?')->execute([$ids['agent@agriplex.test'], $ids['0770000008']]);
 
 // Transporter vehicles and the provinces they cover.
 $insProfile = $pdo->prepare(
@@ -104,6 +111,15 @@ $insListing = $pdo->prepare(
 );
 foreach ($listings as $l) {
     $insListing->execute([$ids[$l[0]], $crop($l[1]), $l[2], $l[3], $l[4], $l[5], $l[5], $l[6], $l[7], $l[8], $l[9], $l[10]]);
+}
+
+// Starter farming advice articles.
+$insArticle = $pdo->prepare(
+    "INSERT INTO articles (slug, title, category, language, summary, body, author_id, status, published_at)
+     VALUES (?, ?, ?, 'en', ?, ?, ?, 'published', NOW() - INTERVAL ? DAY)"
+);
+foreach (require __DIR__ . '/demo_articles.php' as $i => $a) {
+    $insArticle->execute([$a['slug'], $a['title'], $a['category'], $a['summary'], $a['body'], $ids['admin@agriplex.test'], $i]);
 }
 
 echo 'Loaded ' . count($users) . ' users and ' . count($listings) . " listings.\n";

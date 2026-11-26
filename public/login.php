@@ -32,8 +32,8 @@ require __DIR__ . '/../includes/header.php';
     <form method="post">
         <?= csrf_field() ?>
         <input type="hidden" name="next" value="<?= e($next) ?>">
-        <label>Email
-            <input type="email" name="email" value="<?= e($email) ?>" required autofocus autocomplete="email">
+        <label>Email or mobile number
+            <input type="text" name="email" value="<?= e($email) ?>" required autofocus autocomplete="username" placeholder="you@example.com or 0771234567">
         </label>
         <label>Password
             <input type="password" name="password" required autocomplete="current-password">

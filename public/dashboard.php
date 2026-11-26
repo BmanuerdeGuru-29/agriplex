@@ -63,6 +63,35 @@ if ($me['role'] === 'farmer') {
     $addTodos("o.buyer_id = ? AND o.status IN ('in_transit','delivered')", [$id], fn ($o) => ($o['status'] === 'delivered' ? 'Confirm delivery or raise a dispute: order #' : 'Confirm delivery when order #') . $o['id'] . ($o['status'] === 'delivered' ? '' : ' arrives'));
 }
 
+if ($me['role'] === 'agent') {
+    $s = $pdo->prepare(
+        "SELECT
+            (SELECT COUNT(*) FROM users WHERE agent_id = ?) AS farmers,
+            (SELECT COUNT(*) FROM listings l JOIN users f ON f.id = l.seller_id WHERE f.agent_id = ? AND l.status = 'active') AS listings,
+            (SELECT COUNT(*) FROM orders o JOIN users f ON f.id = o.seller_id WHERE f.agent_id = ? AND o.status IN ('agreed','paid','in_transit','delivered','disputed')) AS active_orders,
+            (SELECT COALESCE(SUM(p.amount), 0) FROM payouts p JOIN users f ON f.id = p.recipient_id WHERE f.agent_id = ? AND p.type = 'seller_payout') AS paid_to_farmers"
+    );
+    $s->execute(array_fill(0, 4, $id));
+    $c = $s->fetch();
+    $cards = [
+        ['Farmers registered', number_format((int) $c['farmers']), url('/agent/farmers.php')],
+        ['Active listings', number_format((int) $c['listings']), url('/agent/farmers.php')],
+        ['Orders in progress', number_format((int) $c['active_orders']), url('/agent/farmers.php')],
+        ['Paid to your farmers', money($c['paid_to_farmers']), url('/agent/farmers.php')],
+    ];
+    $s = $pdo->prepare(
+        "SELECT f.name,
+            (SELECT COUNT(*) FROM negotiations n JOIN negotiation_offers lo ON lo.id = (SELECT MAX(id) FROM negotiation_offers WHERE negotiation_id = n.id)
+              WHERE n.seller_id = f.id AND n.status = 'open' AND lo.from_user_id <> f.id) AS offers,
+            (SELECT COUNT(*) FROM orders o WHERE o.seller_id = f.id AND o.status = 'paid') AS dispatch
+         FROM users f WHERE f.agent_id = ? HAVING offers > 0 OR dispatch > 0"
+    );
+    $s->execute([$id]);
+    foreach ($s->fetchAll() as $f) {
+        $todo[] = [$f['name'] . ': ' . ($f['offers'] ? $f['offers'] . ' offer(s) to answer ' : '') . ($f['dispatch'] ? $f['dispatch'] . ' order(s) to dispatch' : ''), url('/agent/farmers.php')];
+    }
+}
+
 if ($me['role'] === 'transporter') {
     $profile = transporter_profile($id);
     $openMatching = 0;
@@ -157,11 +186,13 @@ require __DIR__ . '/../includes/header.php';
 ?>
 <div class="page-head">
     <div>
-        <h1>Hello, <?= e($me['name']) ?></h1>
-        <p class="muted"><?= e($me['organization'] ?: ROLES[$me['role']]) ?> · <?= e($me['district']) ?>, <?= e($me['state']) ?></p>
+        <h1><?= e(t('dash.hello', ['name' => $me['name']])) ?></h1>
+        <p class="muted"><?= e($me['organization'] ?: (ROLES[$me['role']] ?? 'Field agent')) ?> · <?= e($me['district']) ?>, <?= e($me['state']) ?></p>
         <p class="small"><?= reputation_html($id) ?></p>
     </div>
-    <?php if ($me['role'] === 'transporter'): ?>
+    <?php if ($me['role'] === 'agent'): ?>
+        <a class="btn" href="<?= e(url('/agent/farmers.php')) ?>">Register a farmer</a>
+    <?php elseif ($me['role'] === 'transporter'): ?>
         <a class="btn" href="<?= e(url('/jobs.php')) ?>">Find jobs</a>
     <?php elseif ($me['role'] === 'farmer'): ?>
         <a class="btn" href="<?= e(url('/listing_edit.php')) ?>">+ New listing</a>
@@ -177,7 +208,7 @@ require __DIR__ . '/../includes/header.php';
     </div>
 
     <section class="card">
-        <h2>Needs your attention</h2>
+        <h2><?= e(t('dash.attention')) ?></h2>
         <?php if ($todo): ?>
             <ul class="todo-list">
                 <?php foreach ($todo as [$label, $href]): ?>
@@ -185,7 +216,7 @@ require __DIR__ . '/../includes/header.php';
                 <?php endforeach; ?>
             </ul>
         <?php else: ?>
-            <p class="muted">You're all caught up.</p>
+            <p class="muted"><?= e(t('dash.caught_up')) ?></p>
         <?php endif; ?>
     </section>
 <?php require __DIR__ . '/../includes/footer.php'; ?>

@@ -119,12 +119,12 @@ if (is_post()) {
             redirect('/listing.php', ['id' => $listing['id']]);
         } else {
             $values[] = $photo;
-            array_unshift($values, $me['id']);
+            array_unshift($values, $me['id'], acting_agent()['id'] ?? $me['id']);
             db()->prepare(
-                'INSERT INTO listings (seller_id, crop_id, title, description, unit, quantity_total, quantity_available,
+                'INSERT INTO listings (seller_id, created_by, crop_id, title, description, unit, quantity_total, quantity_available,
                                        min_order_qty, price_per_unit, quality_grade, district, state, harvest_date,
                                        available_until, status, photo_path)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute($values);
             $newId = (int) db()->lastInsertId();
             if ($photo) {

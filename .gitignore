@@ -9,3 +9,4 @@ storage/deliveries/*
 !storage/deliveries/.gitkeep
 __pycache__/
 *.pyc
+storage/logs/
