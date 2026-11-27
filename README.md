@@ -259,3 +259,7 @@ reports/       Market research report
 ## 🎯 Focus Areas
 
 **Agri e-commerce** • **Payments & trust** • **Logistics** • **Applied AI** • **Database systems**
+
+## 📄 License
+
+Released under the [MIT License](LICENSE). The pre-2026 version of Agriplex (tag `legacy-2025`) was released under GPL-3.0 and keeps that license.
