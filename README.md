@@ -263,3 +263,5 @@ reports/       Market research report
 ## 📄 License
 
 Released under the [MIT License](LICENSE). The pre-2026 version of Agriplex (tag `legacy-2025`) was released under GPL-3.0 and keeps that license.
+
+The home page hero photo (`public/assets/img/hero-*.webp`) is not covered by the MIT License: it is adapted from ["Zimbabwe in summer"](https://commons.wikimedia.org/wiki/File:Zimbabwe_in_summer.jpg) by Ryan Timothy777 and released under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), as the original is.

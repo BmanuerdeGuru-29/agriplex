@@ -4,6 +4,9 @@
         <div>
         <p>🌾 <?= e(config('app_name')) ?> — trusted trade, payment and transport for farmers and buyers.</p>
         <p class="muted">Payments in US$ via Paynow. Agriplex holds each payment until delivery is confirmed, then pays the farmer.<?= config('payments.provider') === 'sandbox' ? ' (Sandbox mode: no real money moves.)' : '' ?></p>
+        <?php if (($hdrPage ?? '') === 'index.php' && !lite_mode()): ?>
+            <p class="muted small photo-credit">Hero photo: <a href="https://commons.wikimedia.org/wiki/File:Zimbabwe_in_summer.jpg" rel="noopener">“Zimbabwe in summer”</a> by Ryan Timothy777, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener">CC BY-SA 4.0</a>, resized and tinted.</p>
+        <?php endif; ?>
         </div>
         <form method="post" action="<?= e(url('/lite.php')) ?>">
             <?= csrf_field() ?>
