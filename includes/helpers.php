@@ -21,6 +21,20 @@ function url(string $path = '/', array $query = []): string
     return $url;
 }
 
+/**
+ * Lite mode: flat, motionless styling for phones on expensive data.
+ * The user's choice (cookie) wins; otherwise it follows the browser's
+ * data-saver signal (Save-Data: on).
+ */
+function lite_mode(): bool
+{
+    $choice = $_COOKIE['lite'] ?? '';
+    if ($choice === '1' || $choice === '0') {
+        return $choice === '1';
+    }
+    return strtolower((string) ($_SERVER['HTTP_SAVE_DATA'] ?? '')) === 'on';
+}
+
 /** Absolute URL (scheme + host) for links sent to outside services, e.g. Paynow. */
 function absolute_url(string $path = '/', array $query = []): string
 {

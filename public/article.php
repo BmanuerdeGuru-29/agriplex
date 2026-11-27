@@ -17,6 +17,7 @@ $related = $related->fetchAll();
 $pageTitle = $article['title'];
 require __DIR__ . '/../includes/header.php';
 ?>
+<div class="read-progress" aria-hidden="true"></div>
 <p class="breadcrumb"><a href="<?= e(url('/learn.php')) ?>"><?= e(t('nav.learn')) ?></a> › <?= e(ARTICLE_CATEGORIES[$article['category']]) ?></p>
 <div class="layout-sidebar reverse">
     <article class="card article-body">

@@ -45,6 +45,16 @@ return [
     'home.fresh'        => 'Fresh on the marketplace',
     'home.view_all'     => 'View all →',
     'home.learn'        => 'Farming advice',
+    'home.services'     => 'Everything in one place',
+    'home.tile_pay'     => 'Paid safely, every time',
+    'home.tile_pay_text' => 'Buyers pay with EcoCash, OneMoney or card. Agriplex holds the money until delivery is confirmed, then pays the farmer.',
+    'home.tile_doctor_text' => 'Photograph a sick leaf and get likely causes and next steps. Free.',
+    'home.tile_prices_text' => 'Real prices from trades on Agriplex, by crop.',
+    'home.tile_transport'   => 'Transport',
+    'home.tile_transport_text' => 'Get bids from transporters. They are paid only after delivery.',
+    'home.tile_learn_text'  => 'Practical tips on growing, storing and selling.',
+    'home.tile_finance'     => 'Finance',
+    'home.tile_finance_text' => 'Use your trading record to apply for input loans or invoice finance from partner lenders.',
 
     // Dashboard
     'dash.hello'        => 'Hello, {name}',

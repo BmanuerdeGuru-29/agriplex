@@ -37,12 +37,14 @@ login() { local t; t=$(tok "$1" /login.php); curl -s -b "$D/$1" -c "$D/$1" -o /d
 # Same, printing where the login redirected to.
 login_url() { local t; t=$(tok "$1" /login.php); curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{redirect_url}" -d "_csrf=$t&email=$2&password=${3:-Agriplex@123}" "$B/login.php"; }
 
+# Form data goes through stdin (-d @-): Git Bash would otherwise rewrite values
+# that look like Unix paths (e.g. "back=/listings.php") before curl sees them.
 # POST to a page using a token from the same page: prints "code redirect".
-post() { local t; t=$(tok "$1" "$2"); curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{http_code} %{redirect_url}" -d "_csrf=$t&$3" "$B$2"; }
+post() { local t; t=$(tok "$1" "$2"); printf '%s' "_csrf=$t&$3" | curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{http_code} %{redirect_url}" -d @- "$B$2"; }
 # POST to $3 using a token from page $2 (for post-only endpoints).
-postto() { local t; t=$(tok "$1" "$2"); curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{http_code} %{redirect_url}" -d "_csrf=$t&$4" "$B$3"; }
+postto() { local t; t=$(tok "$1" "$2"); printf '%s' "_csrf=$t&$4" | curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{http_code} %{redirect_url}" -d @- "$B$3"; }
 # POST and print the response body.
-postbody() { local t; t=$(tok "$1" "$2"); curl -s -b "$D/$1" -c "$D/$1" -d "_csrf=$t&$3" "$B$2"; }
+postbody() { local t; t=$(tok "$1" "$2"); printf '%s' "_csrf=$t&$3" | curl -s -b "$D/$1" -c "$D/$1" -d @- "$B$2"; }
 get() { curl -s -b "$D/$1" -c "$D/$1" "$B$2"; }
 
 check() {

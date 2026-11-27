@@ -1,8 +1,18 @@
 </main>
 <footer class="site-footer">
-    <div class="container">
+    <div class="container footer-row">
+        <div>
         <p>🌾 <?= e(config('app_name')) ?> — trusted trade, payment and transport for farmers and buyers.</p>
         <p class="muted">Payments in US$ via Paynow. Agriplex holds each payment until delivery is confirmed, then pays the farmer.<?= config('payments.provider') === 'sandbox' ? ' (Sandbox mode: no real money moves.)' : '' ?></p>
+        </div>
+        <form method="post" action="<?= e(url('/lite.php')) ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="back" value="<?= e($_SERVER['REQUEST_URI'] ?? '/') ?>">
+            <input type="hidden" name="lite" value="<?= lite_mode() ? '0' : '1' ?>">
+            <button type="submit" class="btn btn-small btn-outline" title="Lite mode turns off animations and decorative effects to save data and battery">
+                <?= lite_mode() ? '✨ Full design' : '🍃 Lite mode' ?>
+            </button>
+        </form>
     </div>
 </footer>
 <script src="<?= e(url('/assets/js/app.js')) ?>"></script>

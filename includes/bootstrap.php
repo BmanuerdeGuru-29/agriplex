@@ -29,6 +29,7 @@ session_start();
 header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
+header('Vary: Save-Data');
 
 require __DIR__ . '/helpers.php';
 require __DIR__ . '/i18n.php';

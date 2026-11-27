@@ -48,4 +48,9 @@
         set.addEventListener('change', sync);
         sync();
     });
+    // Phones: start the marketplace filter panel closed unless filters are in use.
+    var panel = document.querySelector('.filter-panel[data-collapse-mobile="1"]');
+    if (panel && window.matchMedia('(max-width: 640px)').matches) {
+        panel.removeAttribute('open');
+    }
 })();

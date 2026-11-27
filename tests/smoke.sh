@@ -24,4 +24,14 @@ for jar in buyer farmer t1 agent admin chipo anon; do
     done
     check "all pages load cleanly as $jar" "$problems" "0"
 done
+
+# Lite mode: data-saver header, footer switch, and the user's choice winning.
+check "normal pages use the full design" "$(has "$(curl -s "$B/")" 'class="lite"')" "0"
+check "Save-Data header switches to lite mode" "$(has "$(curl -s -H 'Save-Data: on' "$B/")" 'class="lite"')" "1"
+check "responses vary by Save-Data" "$(curl -s -D - -o /dev/null "$B/" | grep -ic '^vary: save-data')" "1"
+check "footer switch turns lite mode on and returns to the page" "$(postto lite / /lite.php "lite=1&back=/listings.php")" "302 $B/listings.php"
+check "lite mode remembered" "$(has "$(get lite /)" 'class="lite"')" "1"
+postto lite / /lite.php "lite=0&back=/" >/dev/null
+check "user's choice beats the Save-Data header" "$(has "$(curl -s -b "$D/lite" -H 'Save-Data: on' "$B/")" 'class="lite"')" "0"
+check "switch never redirects off-site" "$(postto lite / /lite.php "lite=1&back=//evil.example" | cut -d' ' -f2)" "$B/"
 finish

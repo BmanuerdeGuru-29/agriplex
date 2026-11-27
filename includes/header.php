@@ -10,10 +10,11 @@ $hdrNav = function (string $file, string $label) use ($hdrPage): string {
 };
 ?>
 <!DOCTYPE html>
-<html lang="<?= e(current_language()) ?>">
+<html lang="<?= e(current_language()) ?>"<?= lite_mode() ? ' class="lite"' : '' ?>>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#173d2a">
     <title><?= e(isset($pageTitle) ? $pageTitle . ' · ' . config('app_name') : config('app_name') . ' · Online Farmers Marketplace') ?></title>
     <link rel="stylesheet" href="<?= e(url('/assets/css/style.css')) ?>">
 </head>

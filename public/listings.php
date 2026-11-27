@@ -81,7 +81,10 @@ require __DIR__ . '/../includes/header.php';
 </div>
 
 <div class="layout-sidebar">
+    <?php $activeFilters = count(array_filter($f, fn ($v) => $v !== '' && $v !== 0 && $v !== 'newest')); ?>
     <aside class="card filters">
+        <details class="filter-panel" open data-collapse-mobile="<?= $activeFilters ? '0' : '1' ?>">
+        <summary>🔎 Search &amp; filters<?= $activeFilters ? ' (' . $activeFilters . ' active)' : '' ?></summary>
         <form method="get">
             <label>Search
                 <input type="search" name="q" value="<?= e($f['q']) ?>" placeholder="Crop, variety, keyword">
@@ -136,6 +139,7 @@ require __DIR__ . '/../includes/header.php';
             <button class="btn btn-block" type="submit">Apply filters</button>
             <a class="btn btn-outline btn-block" href="<?= e(url('/listings.php')) ?>">Clear</a>
         </form>
+        </details>
     </aside>
 
     <section>
