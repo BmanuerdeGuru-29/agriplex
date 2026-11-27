@@ -35,6 +35,26 @@ function lite_mode(): bool
     return strtolower((string) ($_SERVER['HTTP_SAVE_DATA'] ?? '')) === 'on';
 }
 
+/**
+ * Emoji and colour family for a crop, used when a listing has no photo.
+ * System emoji are colourful, recognisable and cost no download.
+ */
+function crop_visual(string $crop, string $category = ''): array
+{
+    static $emoji = [
+        'tomato' => '🍅', 'onion' => '🧅', 'potato' => '🥔', 'cabbage' => '🥬', 'cauliflower' => '🥦',
+        'rape (covo)' => '🥬', 'butternut' => '🥒', 'carrots' => '🥕', 'green mealies' => '🌽', 'sweet potato' => '🍠',
+        'green pepper' => '🫑', 'avocado' => '🥑', 'oranges' => '🍊', 'bananas' => '🍌', 'banana' => '🍌',
+        'mangoes' => '🥭', 'mango' => '🥭', 'grapes' => '🍇', 'macadamia' => '🌰', 'sorghum' => '🌾', 'wheat' => '🌾',
+        'maize' => '🌽', 'millet' => '🌾', 'soya beans' => '🫘', 'sugar beans' => '🫘', 'cowpeas' => '🫘',
+        'groundnut' => '🥜', 'sunflower' => '🌻', 'paprika' => '🌶️', 'chillies' => '🌶️', 'green chilli' => '🌶️',
+    ];
+    static $byCategory = ['vegetable' => '🥬', 'fruit' => '🍊', 'grain' => '🌾', 'pulse' => '🫘', 'oilseed' => '🌻', 'spice' => '🌶️'];
+    $key = strtolower(trim($crop));
+    $category = in_array($category, ['vegetable', 'fruit', 'grain', 'pulse', 'oilseed', 'spice'], true) ? $category : 'other';
+    return [$emoji[$key] ?? $byCategory[$category] ?? '🧺', 'cat-' . $category];
+}
+
 /** Absolute URL (scheme + host) for links sent to outside services, e.g. Paynow. */
 function absolute_url(string $path = '/', array $query = []): string
 {

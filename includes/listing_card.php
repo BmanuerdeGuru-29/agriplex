@@ -4,20 +4,21 @@
         <?php if ($l['photo_path']): ?>
             <img src="<?= e(upload_url($l['photo_path'])) ?>" alt="<?= e($l['title']) ?>" loading="lazy">
         <?php else: ?>
-            <span class="photo-placeholder"><?= e(mb_substr($l['crop_name'], 0, 1)) ?></span>
+            <?php [$cropIcon, $cropClass] = crop_visual($l['crop_name'], $l['crop_category'] ?? ''); ?>
+            <span class="photo-placeholder <?= e($cropClass) ?>"><span aria-hidden="true"><?= $cropIcon ?></span></span>
         <?php endif; ?>
     </a>
     <div class="listing-body">
         <div class="listing-meta">
             <span class="tag"><?= e($l['crop_name']) ?></span>
-            <span class="tag tag-grade"><?= e(grade_label($l['quality_grade'])) ?></span>
+            <span class="tag tag-grade grade-<?= e(strtolower($l['quality_grade'])) ?>"><?= e(grade_label($l['quality_grade'])) ?></span>
             <?php if (!empty($l['featured_until']) && strtotime($l['featured_until']) > time()): ?><span class="tag tag-featured">★ Featured</span><?php endif; ?>
         </div>
         <h3><a href="<?= e(url('/listing.php', ['id' => $l['id']])) ?>"><?= e($l['title']) ?></a></h3>
         <p class="price"><?= e(money($l['price_per_unit'])) ?> <span>/ <?= e($l['unit']) ?></span></p>
-        <p class="muted small">
-            <?= e(qty($l['quantity_available'])) ?> <?= e($l['unit']) ?> available ·
-            <?= e($l['district']) ?>, <?= e($l['state']) ?>
+        <p class="listing-facts small">
+            <span>📦 <?= e(qty($l['quantity_available'])) ?> <?= e($l['unit']) ?></span>
+            <span>📍 <?= e($l['district']) ?></span>
         </p>
     </div>
 </article>

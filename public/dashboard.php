@@ -184,7 +184,7 @@ if (in_array($me['role'], ['farmer', 'buyer'], true)) {
 $pageTitle = 'Dashboard';
 require __DIR__ . '/../includes/header.php';
 ?>
-<div class="page-head">
+<div class="page-head welcome">
     <div>
         <h1><?= e(t('dash.hello', ['name' => $me['name']])) ?></h1>
         <p class="muted"><?= e($me['organization'] ?: (ROLES[$me['role']] ?? 'Field agent')) ?> · <?= e($me['district']) ?>, <?= e($me['state']) ?></p>
@@ -197,13 +197,13 @@ require __DIR__ . '/../includes/header.php';
         </p>
     </div>
     <?php if ($me['role'] === 'agent'): ?>
-        <a class="btn" href="<?= e(url('/agent/farmers.php')) ?>">Register a farmer</a>
+        <a class="btn btn-accent" href="<?= e(url('/agent/farmers.php')) ?>">Register a farmer</a>
     <?php elseif ($me['role'] === 'transporter'): ?>
-        <a class="btn" href="<?= e(url('/jobs.php')) ?>">Find jobs</a>
+        <a class="btn btn-accent" href="<?= e(url('/jobs.php')) ?>">Find jobs</a>
     <?php elseif ($me['role'] === 'farmer'): ?>
-        <a class="btn" href="<?= e(url('/listing_edit.php')) ?>">+ New listing</a>
+        <a class="btn btn-accent" href="<?= e(url('/listing_edit.php')) ?>">+ New listing</a>
     <?php elseif ($me['role'] === 'buyer'): ?>
-        <a class="btn" href="<?= e(url('/listings.php')) ?>">Browse produce</a>
+        <a class="btn btn-accent" href="<?= e(url('/listings.php')) ?>">Browse produce</a>
     <?php endif; ?>
 </div>
 

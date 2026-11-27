@@ -9,9 +9,10 @@
             <?= csrf_field() ?>
             <input type="hidden" name="back" value="<?= e($_SERVER['REQUEST_URI'] ?? '/') ?>">
             <input type="hidden" name="lite" value="<?= lite_mode() ? '0' : '1' ?>">
-            <button type="submit" class="btn btn-small btn-outline" title="Lite mode turns off animations and decorative effects to save data and battery">
+            <button type="submit" class="btn btn-small btn-outline" aria-describedby="lite-hint">
                 <?= lite_mode() ? '✨ Full design' : '🍃 Lite mode' ?>
             </button>
+            <span id="lite-hint" class="small muted lite-hint"><?= lite_mode() ? 'Lite mode is on: fewer effects, less data.' : 'Fewer effects, less data and battery.' ?></span>
         </form>
     </div>
 </footer>

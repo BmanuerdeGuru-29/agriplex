@@ -46,14 +46,15 @@ require __DIR__ . '/../includes/header.php';
         <?php if ($listing['photo_path']): ?>
             <img src="<?= e(upload_url($listing['photo_path'])) ?>" alt="<?= e($listing['title']) ?>">
         <?php else: ?>
-            <span class="photo-placeholder large"><?= e(mb_substr($listing['crop_name'], 0, 1)) ?></span>
+            <?php [$cropIcon, $cropClass] = crop_visual($listing['crop_name'], $listing['crop_category']); ?>
+            <span class="photo-placeholder large <?= e($cropClass) ?>"><span aria-hidden="true"><?= $cropIcon ?></span></span>
         <?php endif; ?>
     </div>
 
     <div class="listing-detail-info">
         <div class="listing-meta">
             <span class="tag"><?= e($listing['crop_name']) ?></span>
-            <span class="tag tag-grade"><?= e(grade_label($listing['quality_grade'])) ?></span>
+            <span class="tag tag-grade grade-<?= e(strtolower($listing['quality_grade'])) ?>"><?= e(grade_label($listing['quality_grade'])) ?></span>
             <?php if ($listing['status'] !== 'active'): ?><?= status_badge($listing['status']) ?><?php endif; ?>
         </div>
         <h1><?= e($listing['title']) ?></h1>

@@ -33,7 +33,14 @@ $hdrNav = function (string $file, string $label) use ($hdrPage): string {
 <?php endif; ?>
 <header class="site-header">
     <div class="container header-inner">
-        <a class="brand" href="<?= e(url('/')) ?>">🌾 <?= e(config('app_name')) ?></a>
+        <a class="brand" href="<?= e(url('/')) ?>">
+            <svg viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+                <circle cx="20" cy="20" r="19" fill="#f2b632"/>
+                <path d="M20 31V12" stroke="#123524" stroke-width="2.4" stroke-linecap="round"/>
+                <path d="M20 15c-4-1-6-4-6-7 4 0 6 3 6 7zm0 0c4-1 6-4 6-7-4 0-6 3-6 7zM20 21c-4-1-6-4-6-7 4 0 6 3 6 7zm0 0c4-1 6-4 6-7-4 0-6 3-6 7zM20 27c-4-1-6-4-6-7 4 0 6 3 6 7zm0 0c4-1 6-4 6-7-4 0-6 3-6 7z" fill="#123524"/>
+            </svg>
+            <?= e(config('app_name')) ?>
+        </a>
         <button class="nav-toggle" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
         <nav class="main-nav">
             <?= $hdrNav('/listings.php', t('nav.marketplace')) ?>

@@ -62,7 +62,7 @@ $pages = max(1, (int) ceil($total / $perPage));
 $page  = min($page, $pages);
 
 $stmt = db()->prepare(
-    "SELECT l.*, c.name AS crop_name FROM listings l JOIN crops c ON c.id = l.crop_id
+    "SELECT l.*, c.name AS crop_name, c.category AS crop_category FROM listings l JOIN crops c ON c.id = l.crop_id
      WHERE $whereSql ORDER BY $order LIMIT $perPage OFFSET " . (($page - 1) * $perPage)
 );
 $stmt->execute($params);
