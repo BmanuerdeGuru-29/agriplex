@@ -216,6 +216,28 @@ Before going live, confirm with Paynow: which statuses mean "paid" (set in `payn
 
 > **Regulatory note:** with Paynow, Agriplex receives buyers' money and holds it until delivery. Holding customer funds may require authorisation under Zimbabwe's national payment systems rules. Check with the Reserve Bank of Zimbabwe or a lawyer before taking real payments.
 
+### Running in production
+
+Set `AGRIPLEX_ENV=production` on the live server. Agriplex then **refuses to start** (HTTP 503, details in the PHP error log; cron scripts exit with an error) if any of these is still a development default:
+
+- `debug` is on
+- the database user is `root` or has no password (`AGRIPLEX_DB_USER`, `AGRIPLEX_DB_PASS`)
+- payments are in sandbox mode (`AGRIPLEX_PAYMENT_PROVIDER=paynow`)
+- the AI token is the default or shorter than 24 characters (`AGRIPLEX_AI_TOKEN`; the AI service checks this too)
+- `app_url` is not `https://` (`AGRIPLEX_APP_URL`)
+- messages only go to the log file (`AGRIPLEX_MESSAGING_DRIVER`): buyers must be warned before payments are released
+
+In production the session cookie is always marked secure and HSTS is sent. If HTTPS ends at a reverse proxy or load balancer, list its IP addresses in `AGRIPLEX_TRUSTED_PROXIES` (comma-separated) so client IPs used for login limits are read from `X-Forwarded-For`, and only from that proxy.
+
+Security behaviour to know about:
+
+- **Login limits:** 5 failed logins per account, or 30 per IP address, in 15 minutes locks further tries for 15 minutes. Run `cron/daily.php` daily to prune old records.
+- **Phone numbers:** a new phone number becomes a login number only after the user enters the 6-digit SMS code (profile page). Numbers registered by a field agent in person count as confirmed.
+- **Payout details:** changing them needs the account password, texts the owner on their existing number, and needs an SMS code for a new mobile wallet. Payouts are held for an admin to check (Admin → Payouts shows why) for 24 hours after a change, while a wallet is unconfirmed, and until staff check bank details (Admin → Users → Verify).
+- **Seller verification:** admins mark farmers and transporters as ID-verified after checking documents, with a note of what was checked. Verified sellers get a badge on their listings.
+- **Audit log:** payout confirmations and failures, dispute decisions, suspensions and verifications are recorded in Admin → Audit log.
+- **Automatic release:** buyers are reminded at least 12 hours before an undisputed payment is released to the seller. If `cron/auto_confirm.php` runs late, the release date moves back rather than shortening the notice.
+
 ## 🧪 Testing
 
 End-to-end tests drive the running app over HTTP, the way a browser would, and check the database after each step.
@@ -236,6 +258,7 @@ It needs the app on `http://127.0.0.1:8000`, MySQL, curl and Python 3 with Pillo
 | `03_ai` | Listing, delivery and dispute photo grading, crop doctor, behaviour when the AI service is down |
 | `04_reach` | Phone login, languages, notifications and SMS/WhatsApp queue, field agents and assisted mode, content |
 | `05_revenue` | Plans and billing, fee override, featured listings, alerts, reports, finance and supplier referrals |
+| `06_security` | Login redirect guard and limits, payout changes and holds, SMS codes, seller verification, audit log, headers, production checks, release reminder |
 | `smoke` | Every page loaded as every type of user, failing on server errors or PHP warnings |
 
 Run one suite by name, e.g. `bash tests/run.sh --yes transport`. Settings such as `AGRIPLEX_URL`, `PHP`, `MYSQL` and `DB_NAME` can be overridden with environment variables (see `tests/lib.sh`).

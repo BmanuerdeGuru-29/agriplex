@@ -2,7 +2,9 @@
 require __DIR__ . '/../includes/bootstrap.php';
 
 $latest = db()->query(
-    "SELECT l.*, c.name AS crop_name, c.category AS crop_category FROM listings l JOIN crops c ON c.id = l.crop_id
+    "SELECT l.*, c.name AS crop_name, c.category AS crop_category,
+            (SELECT verified_at IS NOT NULL FROM users WHERE id = l.seller_id) AS seller_verified
+     FROM listings l JOIN crops c ON c.id = l.crop_id
      WHERE l.status = 'active'
      ORDER BY (l.featured_until IS NOT NULL AND l.featured_until > NOW()) DESC, l.created_at DESC LIMIT 6"
 )->fetchAll();

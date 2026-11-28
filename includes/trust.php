@@ -190,6 +190,7 @@ function resolve_dispute(array $dispute, array $admin, string $resolution, ?floa
             mb_substr($note, 0, 1000), $admin['id'], $dispute['id'],
         ]);
         log_order_status((int) $order['id'], 'disputed', $to, (int) $admin['id'], $summary . ' ' . $note);
+        log_admin_action($admin, 'dispute.resolve', 'dispute', (int) $dispute['id'], $summary);
         foreach ([(int) $order['buyer_id'], (int) $order['seller_id']] as $uid) {
             notify($uid, 'dispute_resolved', ['order' => $order['id']], '/dispute.php?id=' . $dispute['id']);
         }

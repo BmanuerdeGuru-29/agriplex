@@ -79,6 +79,7 @@ require __DIR__ . '/../includes/header.php';
         <div class="seller-box">
             <strong><?= e($listing['seller_org'] ?: $listing['seller_name']) ?></strong>
             <?php if ($listing['seller_org']): ?><span class="muted"> · <?= e($listing['seller_name']) ?></span><?php endif; ?>
+            <?php if ($listing['seller_verified_at']): ?><span class="badge badge-verified" title="Agriplex staff checked this seller's identity">✓ Verified seller</span><?php endif; ?>
             <p class="small"><?= reputation_html((int) $listing['seller_id']) ?></p>
             <p class="muted small"><?= e($listing['seller_district']) ?>, <?= e($listing['seller_state']) ?> · on Agriplex since <?= e(fmt_date($listing['seller_since'], 'M Y')) ?></p>
         </div>

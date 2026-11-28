@@ -74,12 +74,13 @@ $users = [
     ['farmer',      'Chipo Mutasa',   null,                               null,                        '0770000008', 'Mutoko',   'Mashonaland East',   'ecocash', '0770000008', 'Chipo Mutasa'],
 ];
 $insUser = $pdo->prepare(
-    'INSERT INTO users (role, name, organization, email, phone, login_phone, password_hash, district, state, payout_method, payout_account, payout_name, language)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO users (role, name, organization, email, phone, login_phone, phone_verified_at, password_hash, district, state,
+                        payout_method, payout_account, payout_name, payout_verified_at, language)
+     VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, IF(? IS NULL, NULL, NOW()), ?)'
 );
 $ids = [];
 foreach ($users as $u) {
-    $insUser->execute([$u[0], $u[1], $u[2], $u[3], $u[4], $u[4], $hash, $u[5], $u[6], $u[7], $u[8], $u[9], $u[3] === null ? 'sn' : 'en']);
+    $insUser->execute([$u[0], $u[1], $u[2], $u[3], $u[4], $u[4], $hash, $u[5], $u[6], $u[7], $u[8], $u[9], $u[8], $u[3] === null ? 'sn' : 'en']);
     $ids[$u[3] ?? $u[4]] = (int) $pdo->lastInsertId();
 }
 

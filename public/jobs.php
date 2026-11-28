@@ -87,7 +87,7 @@ require __DIR__ . '/../includes/header.php';
         <div class="section-head">
             <h2>Open jobs</h2>
             <form method="get" class="toolbar">
-                <select name="province" onchange="this.form.submit()">
+                <select name="province" data-autosubmit>
                     <option value="mine" <?= $province === 'mine' ? 'selected' : '' ?>>My provinces</option>
                     <option value="all" <?= $province === 'all' ? 'selected' : '' ?>>All provinces</option>
                     <?php foreach (ZW_PROVINCES as $p): ?>

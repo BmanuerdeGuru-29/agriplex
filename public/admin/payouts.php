@@ -70,7 +70,7 @@ require __DIR__ . '/nav.php';
                 <td><a href="<?= e(url('/order.php', ['id' => $p['order_id']])) ?>">#<?= e($p['order_id']) ?></a><br><span class="muted small"><?= e($p['listing_title']) ?></span></td>
                 <td><?= ['seller_payout' => 'Seller payment', 'buyer_refund' => 'Buyer refund', 'transporter_payout' => 'Transporter payment'][$p['type']] ?></td>
                 <td><?= e($p['recipient_name']) ?><br><span class="muted small"><?= e($p['recipient_phone']) ?></span></td>
-                <td class="small"><?= e($p['destination']) ?><?php if ($p['note']): ?><br><span class="muted"><?= e($p['note']) ?></span><?php endif; ?></td>
+                <td class="small"><?= e($p['destination']) ?><?php if ($p['hold_reason'] && $p['status'] !== 'paid'): ?><br><span class="hold-reason">⚠ Held: <?= e($p['hold_reason']) ?></span><?php endif; ?><?php if ($p['note']): ?><br><span class="muted"><?= e($p['note']) ?></span><?php endif; ?></td>
                 <td><strong><?= e(money($p['amount'])) ?></strong></td>
                 <td><?= status_badge('payout_' . $p['status']) ?><?php if ($p['reference']): ?><br><span class="muted small">ref <?= e($p['reference']) ?></span><?php endif; ?></td>
                 <td>

@@ -58,7 +58,7 @@ check "refund 22.50 + seller 67.50" "$(SQL "SELECT GROUP_CONCAT(CONCAT(type,':',
 echo "== 5. Profile and payout details"
 check "farmer without payout details sees reminder" "$(SQL "UPDATE users SET payout_method=NULL, payout_account=NULL WHERE email='farmer2@agriplex.test'"; curl -s -b "$D/farmer2" "$B/dashboard.php" | grep -c 'Add your EcoCash')" "1"
 r=$(postbody farmer2 /profile.php "name=Rudo+Chikore&phone=0710000003&district=Nyanga&state=Manicaland&payout_method=ecocash&payout_account=123&payout_name=Rudo" | grep -c 'Enter the EcoCash number'); check "invalid payout number rejected" "$r" "1"
-post farmer2 /profile.php "name=Rudo+Chikore&phone=0710000003&district=Nyanga&state=Manicaland&payout_method=onemoney&payout_account=%2B263710000003&payout_name=Rudo+Chikore" >/dev/null
+post farmer2 /profile.php "name=Rudo+Chikore&phone=0710000003&district=Nyanga&state=Manicaland&payout_method=onemoney&payout_account=%2B263710000003&payout_name=Rudo+Chikore&payout_password=Agriplex%40123" >/dev/null
 check "payout details saved and normalised" "$(SQL "SELECT CONCAT(payout_method,'/',payout_account) FROM users WHERE email='farmer2@agriplex.test'")" "onemoney/0710000003"
 
 echo "== 6. Admin payout queue (manual payouts)"

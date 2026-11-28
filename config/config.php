@@ -14,6 +14,15 @@ $config = [
     'timezone'  => 'Africa/Harare',
     'debug'     => false,
 
+    // 'production' turns on strict checks: the app refuses to run with default
+    // secrets, sandbox payments, a passwordless root database user, plain HTTP
+    // or log-only messaging (see includes/security.php).
+    'env'       => getenv('AGRIPLEX_ENV') ?: 'development',
+
+    // IP addresses of your own reverse proxies / load balancers. Only requests
+    // from these may set X-Forwarded-For (used for login rate limits).
+    'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',', (string) getenv('AGRIPLEX_TRUSTED_PROXIES'))))),
+
     'db' => [
         'host'     => getenv('AGRIPLEX_DB_HOST') ?: '127.0.0.1',
         'port'     => (int) (getenv('AGRIPLEX_DB_PORT') ?: 3306),

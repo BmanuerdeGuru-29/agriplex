@@ -13,7 +13,7 @@ require __DIR__ . '/../includes/header.php';
         <p class="muted">Prices from real trades on Agriplex, plus what sellers are asking now. Use them as a guide when you set or negotiate a price.</p>
     </div>
     <form method="get" class="toolbar">
-        <select name="days" onchange="this.form.submit()">
+        <select name="days" data-autosubmit>
             <?php foreach ([30, 60, 90, 365] as $d): ?>
                 <option value="<?= $d ?>" <?= $days === $d ? 'selected' : '' ?>>Last <?= $d ?> days</option>
             <?php endforeach; ?>

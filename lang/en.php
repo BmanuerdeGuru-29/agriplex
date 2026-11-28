@@ -87,6 +87,8 @@ return [
     'n.order_dispatched' => 'Order #{order} is on its way.',
     'n.order_delivered'  => 'Order #{order} was delivered. Confirm or raise a problem within {hours} hours.',
     'n.payment_released' => 'Order #{order} completed. {amount} will be paid to you.',
+    'n.payout_changed'   => 'Your Agriplex payout details were changed to {destination}. If this was not you, call Agriplex support now.',
+    'n.confirm_reminder' => 'Reminder: payment for order #{order} goes to the seller in {hours} hours unless you confirm delivery or report a problem.',
     'n.order_cancelled'  => 'Order #{order} was cancelled.',
     'n.dispute_raised'   => 'A problem was reported on order #{order}. Please reply.',
     'n.dispute_resolved' => 'The dispute on order #{order} was resolved.',

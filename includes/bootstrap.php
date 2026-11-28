@@ -16,25 +16,30 @@ if (config('debug')) {
     ini_set('display_errors', '0');
 }
 
+require __DIR__ . '/helpers.php';
+require __DIR__ . '/i18n.php';
+require __DIR__ . '/notify.php';
+require __DIR__ . '/auth.php';
+require __DIR__ . '/security.php';
+
+enforce_production_config();
+
 session_name('agriplex_sid');
 session_set_cookie_params([
     'lifetime' => 0,
     'path'     => '/',
     'httponly' => true,
     'samesite' => 'Lax',
-    'secure'   => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    // Always secure in production, even when TLS ends at a proxy.
+    'secure'   => is_production() || request_is_https(),
 ]);
-session_start();
-
-header('X-Frame-Options: DENY');
-header('X-Content-Type-Options: nosniff');
-header('Referrer-Policy: same-origin');
-header('Vary: Save-Data');
-
-require __DIR__ . '/helpers.php';
-require __DIR__ . '/i18n.php';
-require __DIR__ . '/notify.php';
-require __DIR__ . '/auth.php';
+if (PHP_SAPI !== 'cli') {
+    session_start();
+    send_security_headers();
+    header('Vary: Save-Data');
+} else {
+    $_SESSION = []; // cron scripts: no browser session
+}
 require __DIR__ . '/marketplace.php';
 require __DIR__ . '/escrow.php';
 require __DIR__ . '/trust.php';

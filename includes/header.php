@@ -81,7 +81,7 @@ $hdrNav = function (string $file, string $label) use ($hdrPage): string {
             <form method="post" action="<?= e(url('/lang.php')) ?>" class="inline lang-switch">
                 <?= csrf_field() ?>
                 <input type="hidden" name="back" value="<?= e($_SERVER['REQUEST_URI'] ?? '/') ?>">
-                <select name="lang" aria-label="<?= e(t('nav.language')) ?>" onchange="this.form.submit()">
+                <select name="lang" aria-label="<?= e(t('nav.language')) ?>" data-autosubmit>
                     <?php foreach (LANGUAGES as $code => $label): ?>
                         <option value="<?= e($code) ?>" <?= current_language() === $code ? 'selected' : '' ?>><?= e($label) ?></option>
                     <?php endforeach; ?>

@@ -443,6 +443,13 @@ tr.highlight td:first-child { box-shadow: inset 4px 0 0 var(--maize-500); }
 .badge-very_likely { background: var(--clay-100); color: var(--clay-600); }
 .badge-plan { background: var(--maize-500); color: var(--forest-950); }
 .badge-sponsored { background: #efeadf; color: var(--muted); }
+.badge-verified { background: var(--forest-100, #e3f1e7); color: var(--forest-800, #1e5a3a); border-color: rgb(38 116 74 / .25); }
+.badge-warn { background: #fdf0d3; color: #7a4b00; }
+.verify-tools { margin-top: .35rem; }
+.verify-tools form { display: grid; gap: .4rem; margin-top: .4rem; min-width: 14rem; }
+.hold-reason { color: #7a4b00; font-weight: 600; }
+.code-form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: .5rem 0 1rem; }
+.code-form input[name=code] { width: 8rem; letter-spacing: .2em; font-variant-numeric: tabular-nums; }
 .badge-ref_new, .badge-ref_sent, .badge-ref_contacted { background: var(--sky-100); color: var(--sky-600); }
 .badge-ref_approved { background: var(--forest-100); color: var(--forest-900); }
 .badge-ref_declined, .badge-ref_withdrawn { background: #efeadf; color: var(--muted); }

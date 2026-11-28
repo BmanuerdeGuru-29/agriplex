@@ -16,7 +16,7 @@ function find_listing(int $id): ?array
 {
     $stmt = db()->prepare(
         'SELECT l.*, c.name AS crop_name, c.category AS crop_category,
-                u.name AS seller_name, u.organization AS seller_org, u.district AS seller_district,
+                u.name AS seller_name, u.organization AS seller_org, u.district AS seller_district, u.verified_at AS seller_verified_at,
                 u.state AS seller_state, u.created_at AS seller_since
          FROM listings l
          JOIN crops c ON c.id = l.crop_id
@@ -452,7 +452,7 @@ function perform_order_action(array $order, array $user, string $action, string 
 function mark_order_delivered_locked(array $order, int $userId, string $note = ''): void
 {
     $hours = (int) config('payments.auto_confirm_hours');
-    db()->prepare("UPDATE orders SET status = 'delivered', delivered_at = NOW(), auto_confirm_at = NOW() + INTERVAL $hours HOUR WHERE id = ?")
+    db()->prepare("UPDATE orders SET status = 'delivered', delivered_at = NOW(), auto_confirm_at = NOW() + INTERVAL $hours HOUR, confirm_reminded_at = NULL WHERE id = ?")
         ->execute([$order['id']]);
     log_order_status((int) $order['id'], $order['status'], 'delivered', $userId,
         trim($note . ' Buyer has ' . $hours . ' hours to confirm or raise a dispute.'));

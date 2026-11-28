@@ -49,6 +49,14 @@
         sync();
     });
     // Phones: start the marketplace filter panel closed unless filters are in use.
+    // Submit small filter/language forms as soon as the choice changes
+    // (replaces inline onchange handlers, which the Content-Security-Policy blocks).
+    document.addEventListener('change', function (e) {
+        if (e.target.matches('select[data-autosubmit]') && e.target.form) {
+            e.target.form.submit();
+        }
+    });
+
     var panel = document.querySelector('.filter-panel[data-collapse-mobile="1"]');
     if (panel && window.matchMedia('(max-width: 640px)').matches) {
         panel.removeAttribute('open');

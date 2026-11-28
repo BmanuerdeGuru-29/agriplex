@@ -63,13 +63,15 @@ if (is_post()) {
         // An 8-digit starting PIN the agent gives to the farmer in person.
         $pin = (string) random_int(10000000, 99999999);
         db()->prepare(
-            'INSERT INTO users (role, name, organization, email, phone, login_phone, password_hash, district, state, agent_id, language,
-                                payout_method, payout_account, payout_name, notify_sms)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)'
+            // The agent registers the farmer in person, phone in hand, so the
+            // number and wallet count as confirmed.
+            'INSERT INTO users (role, name, organization, email, phone, login_phone, phone_verified_at, password_hash, district, state, agent_id, language,
+                                payout_method, payout_account, payout_name, payout_verified_at, notify_sms)
+             VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, IF(? IS NULL, NULL, NOW()), 1)'
         )->execute([
             'farmer', $form['name'], $form['organization'] ?: null, $email ?: null, $phone, $phone,
             password_hash($pin, PASSWORD_DEFAULT), $form['district'], $form['state'], $me['id'], $form['language'],
-            $form['payout_method'] ?: null, $payoutAccount, $form['payout_method'] ? $form['name'] : null,
+            $form['payout_method'] ?: null, $payoutAccount, $form['payout_method'] ? $form['name'] : null, $payoutAccount,
         ]);
         $farmerId = (int) db()->lastInsertId();
         notify($farmerId, 'welcome_agent', ['name' => $form['name'], 'phone' => $phone], '/login.php');

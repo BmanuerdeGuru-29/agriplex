@@ -5,6 +5,7 @@
  *   php cron/daily.php
  *
  * - Plan renewal reminders (3 days before a plan ends)
+ * - Remove login-attempt records older than a day
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -16,3 +17,4 @@ require __DIR__ . '/../includes/bootstrap.php';
 
 $reminders = send_renewal_reminders();
 echo date('Y-m-d H:i:s') . " renewal reminders sent: $reminders\n";
+echo date('Y-m-d H:i:s') . ' old login records removed: ' . prune_login_attempts() . "\n";

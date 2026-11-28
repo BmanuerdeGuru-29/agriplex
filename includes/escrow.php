@@ -385,11 +385,12 @@ function create_payout(array $payment, array $order, string $type, float $amount
         'transporter_payout' => $order['transporter_id'],
         default              => $order['buyer_id'],
     };
-    $u = db()->prepare('SELECT name, payout_method, payout_account, payout_name FROM users WHERE id = ?');
+    $u = db()->prepare('SELECT name, payout_method, payout_account, payout_name, payout_verified_at, payout_changed_at FROM users WHERE id = ?');
     $u->execute([$recipientId]);
     $user = $u->fetch();
 
     // Refunds go back to the mobile wallet that paid, if there was one.
+    $hold = null;
     if ($type === 'buyer_refund' && $payment['method'] !== 'web' && !empty($payment['phone'])) {
         $method = $payment['method'];
         $destination = method_label($method) . ' ' . $payment['phone'] . ' (number that paid)';
@@ -397,16 +398,21 @@ function create_payout(array $payment, array $order, string $type, float $amount
         $method = $user['payout_method'];
         $destination = (PAYOUT_METHODS[$method] ?? $method) . ' ' . $user['payout_account']
             . ($user['payout_name'] ? ' · ' . $user['payout_name'] : '');
+        // Recently changed or unconfirmed details: an admin checks before sending.
+        $hold = payout_hold_reason($user);
     } else {
         $method = null;
         $destination = 'No payout details on file — contact ' . $user['name'];
     }
 
     db()->prepare(
-        'INSERT INTO payouts (payment_id, order_id, recipient_id, type, amount, currency, method, destination, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([$payment['id'], $order['id'], $recipientId, $type, round($amount, 2), $payment['currency'], $method, mb_substr($destination, 0, 255), mb_substr($note, 0, 500)]);
+        'INSERT INTO payouts (payment_id, order_id, recipient_id, type, amount, currency, method, destination, note, hold_reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$payment['id'], $order['id'], $recipientId, $type, round($amount, 2), $payment['currency'], $method, mb_substr($destination, 0, 255), mb_substr($note, 0, 500), $hold]);
     $payoutId = (int) db()->lastInsertId();
+    if ($hold !== null) {
+        return null; // stays pending in Admin → Payouts
+    }
 
     $result = gateway()->disburse(['id' => $payoutId, 'type' => $type, 'amount' => $amount, 'method' => $method, 'destination' => $destination]);
     if (!$result['ok']) {
@@ -438,6 +444,8 @@ function complete_payout(int $payoutId, array $admin, string $reference, string 
     $p = db()->prepare('SELECT * FROM payouts WHERE id = ?');
     $p->execute([$payoutId]);
     $po = $p->fetch();
+    log_admin_action($admin, 'payout.confirm_sent', 'payout', $payoutId,
+        money($po['amount']) . ' to ' . $po['destination'] . ' ref ' . $po['reference'] . ($po['hold_reason'] ? ' (was held: ' . $po['hold_reason'] . ')' : ''));
     notify((int) $po['recipient_id'], 'payout_sent', ['amount' => money($po['amount']), 'destination' => $po['destination'], 'ref' => $po['reference']], '/order.php?id=' . $po['order_id']);
     return null;
 }
@@ -453,17 +461,27 @@ function fail_payout(int $payoutId, array $admin, string $note): ?string
     }
     $s = db()->prepare("UPDATE payouts SET status = 'failed', note = CONCAT_WS(' | ', note, ?), completed_by = ? WHERE id = ? AND status = 'pending'");
     $s->execute([mb_substr($note, 0, 200), $admin['id'], $payoutId]);
-    return $s->rowCount() ? null : 'This payout is not pending.';
+    if (!$s->rowCount()) {
+        return 'This payout is not pending.';
+    }
+    log_admin_action($admin, 'payout.mark_failed', 'payout', $payoutId, $note);
+    return null;
 }
 
 /**
  * Release funds for delivered orders whose buyer confirmation window has passed
  * without a dispute. Returns the number of orders settled.
  */
+const AUTO_CONFIRM_REMINDER_HOURS = 12;
+
 function auto_confirm_due_orders(): int
 {
+    send_confirm_reminders();
+
+    // Release only after the buyer has had a reminder for the full notice period.
     $ids = db()->query(
-        "SELECT id FROM orders WHERE status = 'delivered' AND auto_confirm_at IS NOT NULL AND auto_confirm_at <= NOW()"
+        "SELECT id FROM orders WHERE status = 'delivered' AND auto_confirm_at IS NOT NULL AND auto_confirm_at <= NOW()
+           AND confirm_reminded_at IS NOT NULL AND confirm_reminded_at <= NOW() - INTERVAL " . AUTO_CONFIRM_REMINDER_HOURS . ' HOUR'
     )->fetchAll(PDO::FETCH_COLUMN);
 
     $done = 0;
@@ -488,4 +506,30 @@ function auto_confirm_due_orders(): int
         }
     }
     return $done;
+}
+
+/**
+ * Remind buyers before their confirmation window closes. Every buyer gets a
+ * reminder at least AUTO_CONFIRM_REMINDER_HOURS before money is released: if
+ * the cron job runs late, the release date moves back instead of the buyer
+ * losing notice. Returns the number of reminders sent.
+ */
+function send_confirm_reminders(): int
+{
+    $hours = AUTO_CONFIRM_REMINDER_HOURS;
+    $rows = db()->query(
+        "SELECT id, buyer_id FROM orders WHERE status = 'delivered' AND auto_confirm_at IS NOT NULL
+           AND confirm_reminded_at IS NULL AND auto_confirm_at <= NOW() + INTERVAL $hours HOUR"
+    )->fetchAll();
+    foreach ($rows as $o) {
+        $u = db()->prepare(
+            "UPDATE orders SET confirm_reminded_at = NOW(), auto_confirm_at = GREATEST(auto_confirm_at, NOW() + INTERVAL $hours HOUR)
+             WHERE id = ? AND confirm_reminded_at IS NULL AND status = 'delivered'"
+        );
+        $u->execute([$o['id']]);
+        if ($u->rowCount()) {
+            notify((int) $o['buyer_id'], 'confirm_reminder', ['order' => $o['id'], 'hours' => $hours], '/order.php?id=' . $o['id']);
+        }
+    }
+    return count($rows);
 }

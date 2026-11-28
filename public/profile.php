@@ -39,6 +39,30 @@ if (is_post() && input('action') === 'password') {
         flash('success', 'Password changed.');
         redirect('/profile.php');
     }
+} elseif (is_post() && in_array(input('action'), ['verify_phone', 'verify_payout', 'resend_phone', 'resend_payout'], true)) {
+    csrf_check();
+    $purpose = str_ends_with(input('action'), 'payout') ? 'payout' : 'phone';
+    if ($purpose === 'payout' && $assisted) {
+        $errors[] = 'Only the account owner can confirm payout details.';
+    } elseif (str_starts_with(input('action'), 'resend')) {
+        $target = $purpose === 'payout' ? (string) $me['payout_account'] : (string) $me['phone'];
+        if ($err = send_phone_code((int) $me['id'], $purpose, $target)) {
+            $errors[] = $err;
+        } else {
+            flash('success', 'We sent a 6-digit code by SMS to ' . normalise_zw_mobile($target) . '.');
+            redirect('/profile.php');
+        }
+    } else {
+        [$err, $number] = verify_phone_code((int) $me['id'], $purpose, input('code'));
+        if ($err) {
+            $errors[] = $err;
+        } else {
+            flash('success', $purpose === 'payout'
+                ? "Payout number $number confirmed."
+                : "Phone number $number confirmed. You can now log in with it.");
+            redirect('/profile.php');
+        }
+    }
 } elseif (is_post()) {
     csrf_check();
     foreach (array_keys($form) as $k) {
@@ -101,35 +125,101 @@ if (is_post() && input('action') === 'password') {
         }
     }
 
-    // Keep phone login in step with the phone number, if it is valid and not used by someone else.
-    $loginPhone = normalise_zw_mobile($form['phone']);
-    if ($loginPhone !== null) {
+    // Changing where money is sent needs the account password, so a stolen
+    // session alone cannot redirect payouts.
+    $payoutChanged = $form['payout_method'] !== (string) $me['payout_method']
+        || $form['payout_account'] !== (string) $me['payout_account']
+        || $form['payout_name'] !== (string) $me['payout_name'];
+    if ($payoutChanged && !$errors && !password_verify((string) ($_POST['payout_password'] ?? ''), $me['password_hash'])) {
+        $errors[] = 'Enter your password to change your payout details.';
+    }
+
+    // A new mobile number only becomes the login number once it is confirmed by SMS code.
+    $newPhone = normalise_zw_mobile($form['phone']);
+    $phoneNeedsCode = $newPhone !== null && $newPhone !== (string) $me['login_phone'];
+    if ($phoneNeedsCode) {
         $taken = db()->prepare('SELECT 1 FROM users WHERE login_phone = ? AND id <> ?');
-        $taken->execute([$loginPhone, $me['id']]);
+        $taken->execute([$newPhone, $me['id']]);
         if ($taken->fetchColumn()) {
             $errors[] = 'That mobile number is already used to log in to another account.';
         }
     }
 
     if (!$errors) {
+        if ($payoutChanged) {
+            // Warn the owner on the phone already on file, before it can change.
+            notify((int) $me['id'], 'payout_changed', ['destination' => $form['payout_method']
+                ? (PAYOUT_METHODS[$form['payout_method']] ?? $form['payout_method']) . ' ' . $form['payout_account'] : 'none'], '/profile.php');
+        }
         db()->prepare(
-            'UPDATE users SET name = ?, organization = ?, phone = ?, login_phone = ?, district = ?, state = ?,
+            'UPDATE users SET name = ?, organization = ?, phone = ?, district = ?, state = ?,
                               payout_method = ?, payout_account = ?, payout_name = ?, language = ?, notify_sms = ?, notify_whatsapp = ?
              WHERE id = ?'
         )->execute([
-            $form['name'], $form['organization'] ?: null, $form['phone'] ?: null, $loginPhone, $form['district'], $form['state'],
+            $form['name'], $form['organization'] ?: null, $form['phone'] ?: null, $form['district'], $form['state'],
             $form['payout_method'] ?: null, $form['payout_account'] ?: null, $form['payout_name'] ?: null,
             $language, $notifySms, $notifyWa, $me['id'],
         ]);
+        if ($payoutChanged) {
+            db()->prepare('UPDATE users SET payout_changed_at = NOW(), payout_verified_at = NULL WHERE id = ?')->execute([$me['id']]);
+        }
         $_SESSION['lang'] = $language;
-        flash('success', 'Profile saved.');
+        $notes = [];
+        if ($payoutChanged && $form['payout_method'] !== '' && $form['payout_method'] !== 'bank'
+            && !send_phone_code((int) $me['id'], 'payout', $form['payout_account'])) {
+            $notes[] = 'We sent a code to ' . $form['payout_account'] . ' to confirm your payout number.';
+        }
+        if ($payoutChanged && $form['payout_method'] !== '') {
+            $notes[] = 'For your safety, payouts in the next ' . PAYOUT_CHANGE_HOLD_HOURS . ' hours are checked by Agriplex before they are sent.';
+        }
+        if ($phoneNeedsCode && !send_phone_code((int) $me['id'], 'phone', $newPhone)) {
+            $notes[] = "We sent a code to $newPhone. Enter it below to log in with this number.";
+        }
+        flash('success', trim('Profile saved. ' . implode(' ', $notes)));
         redirect('/profile.php');
     }
 }
 
+$phoneCodeFor  = pending_phone_code_target((int) $me['id'], 'phone');
+$payoutCodeFor = $assisted ? null : pending_phone_code_target((int) $me['id'], 'payout');
+$myMobile      = normalise_zw_mobile((string) $me['phone']);
+$phoneUnconfirmed  = $myMobile !== null && $myMobile !== (string) $me['login_phone'];
+$payoutUnconfirmed = !$assisted && $me['payout_account'] && !$me['payout_verified_at'] && $me['payout_method'] !== 'bank';
+
 $pageTitle = 'Your profile';
 require __DIR__ . '/../includes/header.php';
 ?>
+<?php if ($phoneUnconfirmed || $payoutUnconfirmed): ?>
+<section class="card medium">
+    <h2>Confirm your numbers</h2>
+    <?php if ($phoneUnconfirmed): ?>
+        <p>Your phone <strong><?= e($myMobile) ?></strong> is not confirmed yet<?= $me['login_phone'] ? ', so you still log in with ' . e($me['login_phone']) : '' ?>.</p>
+        <?php if ($phoneCodeFor === $myMobile): ?>
+            <form method="post" class="code-form">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="verify_phone">
+                <label>Code sent by SMS <input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+                <button class="btn" type="submit">Confirm phone</button>
+            </form>
+        <?php endif; ?>
+        <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="resend_phone">
+            <button class="link-button" type="submit"><?= $phoneCodeFor === $myMobile ? 'Send a new code' : 'Send me a code' ?></button></form>
+    <?php endif; ?>
+    <?php if ($payoutUnconfirmed): ?>
+        <p>Your payout number <strong><?= e($me['payout_account']) ?></strong> is not confirmed. Payouts wait for an Agriplex check until it is.</p>
+        <?php if ($payoutCodeFor === (string) $me['payout_account']): ?>
+            <form method="post" class="code-form">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="verify_payout">
+                <label>Code sent by SMS <input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+                <button class="btn" type="submit">Confirm payout number</button>
+            </form>
+        <?php endif; ?>
+        <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="resend_payout">
+            <button class="link-button" type="submit"><?= $payoutCodeFor === (string) $me['payout_account'] ? 'Send a new code' : 'Send me a code' ?></button></form>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
 <section class="card medium">
     <h1>Your profile</h1>
     <?php if ($errors): ?>
@@ -227,6 +317,10 @@ require __DIR__ . '/../includes/header.php';
                     <input type="text" name="payout_name" value="<?= e($form['payout_name']) ?>" maxlength="160">
                 </label>
             </div>
+            <label class="narrow-field">Your password <span class="muted">(only needed if you change payout details)</span>
+                <input type="password" name="payout_password" autocomplete="current-password">
+            </label>
+            <p class="muted small">When payout details change we text your current number, and payouts in the next 24 hours are checked by Agriplex before they are sent.</p>
         <?php endif; ?>
         <button class="btn" type="submit">Save profile</button>
     </form>

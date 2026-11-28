@@ -19,6 +19,7 @@ $adminLinks = [
     'partners.php' => 'Partners',
     'referrals.php' => 'Referrals' . ($newReferrals ? " ($newReferrals)" : ''),
     'payouts.php'  => 'Payouts' . ($pendingPayouts ? " ($pendingPayouts)" : ''),
+    'audit.php'    => 'Audit log',
 ];
 ?>
 <div class="page-head"><h1>Admin</h1></div>

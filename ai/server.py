@@ -111,8 +111,12 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    if TOKEN == "dev-ai-token-change-me":
-        log.warning("Using the default AGRIPLEX_AI_TOKEN; set a strong value outside local development.")
+    weak = TOKEN == "dev-ai-token-change-me" or len(TOKEN) < 24
+    if weak and os.environ.get("AGRIPLEX_ENV") == "production":
+        log.error("Refusing to start: AGRIPLEX_AI_TOKEN is the default or shorter than 24 characters.")
+        raise SystemExit(1)
+    if weak:
+        log.warning("Using a weak AGRIPLEX_AI_TOKEN; this is only allowed outside production.")
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     log.info("Agriplex AI service on http://%s:%d (backend: %s)", HOST, PORT, "claude" if use_claude() else "heuristic")
     try:

@@ -73,26 +73,23 @@ function require_login(string ...$roles): array
  */
 function attempt_login(string $email, string $password): ?string
 {
-    // Basic throttling: 5 failed attempts per session lock login for 5 minutes.
-    $lock = $_SESSION['login_lock_until'] ?? 0;
-    if ($lock > time()) {
-        return 'Too many failed attempts. Please wait a few minutes and try again.';
-    }
-
     // Log in with an email address or a Zimbabwean mobile number.
     $phone = str_contains($email, '@') ? null : normalise_zw_mobile($email);
+    $identifier = mb_substr($phone ?? mb_strtolower(trim($email)), 0, 190);
+
+    // Throttling is stored in the database, so clearing cookies does not reset it.
+    if (login_throttled($identifier, client_ip())) {
+        return 'Too many failed attempts. Please wait 15 minutes and try again.';
+    }
+
     $stmt = $phone !== null
         ? db()->prepare('SELECT * FROM users WHERE login_phone = ?')
         : db()->prepare('SELECT * FROM users WHERE email = ?');
-    $stmt->execute([$phone ?? mb_strtolower($email)]);
+    $stmt->execute([$identifier]);
     $user = $stmt->fetch();
 
     if (!$user || !password_verify($password, $user['password_hash'])) {
-        $_SESSION['login_failures'] = ($_SESSION['login_failures'] ?? 0) + 1;
-        if ($_SESSION['login_failures'] >= 5) {
-            $_SESSION['login_lock_until'] = time() + 300;
-            $_SESSION['login_failures'] = 0;
-        }
+        record_login_attempt($identifier, false);
         return 'Incorrect email/phone or password.';
     }
     if ($user['status'] !== 'active') {
@@ -104,15 +101,73 @@ function attempt_login(string $email, string $password): ?string
             ->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
     }
 
+    record_login_attempt($identifier, true);
     session_regenerate_id(true);
     $_SESSION['user_id'] = (int) $user['id'];
     unset($_SESSION['acting_agent_id'], $_SESSION['agent_session_id']);
     if (empty($_SESSION['lang']) || $user['language'] !== 'en') {
         $_SESSION['lang'] = $user['language'];
     }
-    unset($_SESSION['login_failures'], $_SESSION['login_lock_until']);
     db()->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')->execute([$user['id']]);
     return null;
+}
+
+/** Failed logins allowed per account, and per IP address, within LOGIN_WINDOW_MINUTES. */
+const LOGIN_MAX_PER_ACCOUNT = 5;
+const LOGIN_MAX_PER_IP      = 30;
+const LOGIN_WINDOW_MINUTES  = 15;
+
+/**
+ * True when this account (email/phone) or this IP address has had too many
+ * failed logins recently. Failures before the account's last successful
+ * login do not count.
+ */
+function login_throttled(string $identifier, string $ip): bool
+{
+    $s = db()->prepare(
+        'SELECT COUNT(*) FROM login_attempts
+         WHERE identifier = ? AND succeeded = 0 AND created_at > NOW() - INTERVAL ' . LOGIN_WINDOW_MINUTES . ' MINUTE
+           AND created_at > COALESCE((SELECT MAX(created_at) FROM login_attempts WHERE identifier = ? AND succeeded = 1), \'1970-01-01\')'
+    );
+    $s->execute([$identifier, $identifier]);
+    if ((int) $s->fetchColumn() >= LOGIN_MAX_PER_ACCOUNT) {
+        return true;
+    }
+    $s = db()->prepare(
+        'SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND succeeded = 0 AND created_at > NOW() - INTERVAL ' . LOGIN_WINDOW_MINUTES . ' MINUTE'
+    );
+    $s->execute([$ip]);
+    return (int) $s->fetchColumn() >= LOGIN_MAX_PER_IP;
+}
+
+function record_login_attempt(string $identifier, bool $succeeded): void
+{
+    db()->prepare('INSERT INTO login_attempts (identifier, ip, succeeded) VALUES (?, ?, ?)')
+        ->execute([$identifier, client_ip(), $succeeded ? 1 : 0]);
+}
+
+/** Remove login records older than a day (called from cron/daily.php). */
+function prune_login_attempts(): int
+{
+    return db()->exec('DELETE FROM login_attempts WHERE created_at < NOW() - INTERVAL 1 DAY');
+}
+
+/**
+ * The client's IP address. X-Forwarded-For is only trusted when the request
+ * comes from a proxy listed in config 'trusted_proxies'; otherwise anyone
+ * could send a fake header to dodge the per-IP limit.
+ */
+function client_ip(): string
+{
+    $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    if (in_array($remote, (array) config('trusted_proxies', []), true) && !empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+        $hops = array_map('trim', explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR']));
+        $last = end($hops);
+        if (filter_var($last, FILTER_VALIDATE_IP)) {
+            return $last;
+        }
+    }
+    return mb_substr($remote, 0, 45);
 }
 
 function logout(): void
@@ -128,8 +183,12 @@ function logout(): void
     session_destroy();
 }
 
-/** Only allow redirects to local paths after login. */
+/**
+ * Only allow redirects to local paths after login.
+ * Browsers treat "\" like "/" and drop tabs and newlines from URLs, so "/\evil.com"
+ * or "/<tab>/evil.com" would leave the site: reject backslashes and control characters.
+ */
 function safe_next(string $next): string
 {
-    return (str_starts_with($next, '/') && !str_starts_with($next, '//')) ? $next : '';
+    return preg_match('#^/(?![/\\\\])[^\\\\\x00-\x20\x7f]*$#D', $next) ? $next : '';
 }

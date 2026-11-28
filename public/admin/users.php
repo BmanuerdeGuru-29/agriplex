@@ -17,8 +17,9 @@ if (is_post() && input('action') === 'create_agent') {
         flash('error', 'That email or mobile number is already registered.');
     } else {
         db()->prepare(
-            "INSERT INTO users (role, name, organization, email, phone, login_phone, password_hash, district, state) VALUES ('agent', ?, ?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO users (role, name, organization, email, phone, login_phone, phone_verified_at, password_hash, district, state) VALUES ('agent', ?, ?, ?, ?, ?, NOW(), ?, ?, ?)"
         )->execute([$name, input('organization') ?: null, $email, $phone, $phone, password_hash($password, PASSWORD_DEFAULT), input('district'), input('state')]);
+        log_admin_action($me, 'agent.create', 'user', (int) db()->lastInsertId(), "$name, $email, $phone");
         flash('success', 'Field agent ' . $name . ' created.');
     }
     redirect('/admin/users.php', ['role' => 'agent']);
@@ -31,8 +32,30 @@ if (is_post()) {
     if ($id === (int) $me['id']) {
         flash('error', 'You cannot change your own account status.');
     } elseif (in_array($status, ['active', 'suspended'], true)) {
-        db()->prepare("UPDATE users SET status = ? WHERE id = ? AND role <> 'admin'")->execute([$status, $id]);
+        $s = db()->prepare("UPDATE users SET status = ? WHERE id = ? AND role <> 'admin'");
+        $s->execute([$status, $id]);
+        if ($s->rowCount()) {
+            log_admin_action($me, $status === 'active' ? 'user.reactivate' : 'user.suspend', 'user', $id);
+        }
         flash('success', 'User ' . ($status === 'active' ? 'reactivated' : 'suspended') . '.');
+    } elseif (in_array(input('verify'), ['identity', 'unverify', 'payout'], true)) {
+        $note = mb_substr(input('verification_note'), 0, 255);
+        if (input('verify') === 'identity' && mb_strlen($note) < 5) {
+            flash('error', 'Say what you checked (e.g. "National ID 63-123456 A 12 seen in person").');
+        } elseif (input('verify') === 'identity') {
+            db()->prepare("UPDATE users SET verified_at = NOW(), verified_by = ?, verification_note = ? WHERE id = ? AND role IN ('farmer', 'transporter', 'buyer')")
+                ->execute([$me['id'], $note, $id]);
+            log_admin_action($me, 'user.verify_identity', 'user', $id, $note);
+            flash('success', 'Identity marked as verified.');
+        } elseif (input('verify') === 'unverify') {
+            db()->prepare('UPDATE users SET verified_at = NULL, verified_by = NULL, verification_note = NULL WHERE id = ?')->execute([$id]);
+            log_admin_action($me, 'user.remove_verification', 'user', $id, $note);
+            flash('success', 'Verification removed.');
+        } else {
+            db()->prepare('UPDATE users SET payout_verified_at = NOW() WHERE id = ? AND payout_account IS NOT NULL')->execute([$id]);
+            log_admin_action($me, 'user.verify_payout', 'user', $id, $note);
+            flash('success', 'Payout details marked as checked.');
+        }
     }
     redirect('/admin/users.php', array_filter(['role' => query('role'), 'q' => query('q')]));
 }
@@ -97,7 +120,10 @@ require __DIR__ . '/nav.php';
                 <td><?= e($u['district']) ?>, <?= e($u['state']) ?></td>
                 <td class="small"><?= e(fmt_date($u['created_at'])) ?></td>
                 <td class="small"><?= e(fmt_datetime($u['last_login_at'])) ?></td>
-                <td><?= status_badge($u['status']) ?></td>
+                <td><?= status_badge($u['status']) ?>
+                    <?php if ($u['verified_at']): ?><br><span class="badge badge-verified" title="<?= e($u['verification_note']) ?>">✓ ID verified</span><?php endif; ?>
+                    <?php if ($u['payout_account'] && !$u['payout_verified_at']): ?><br><span class="badge badge-warn">Payout unconfirmed</span><?php endif; ?>
+                </td>
                 <td>
                     <?php if ($u['role'] !== 'admin'): ?>
                         <form method="post" class="inline">
@@ -109,6 +135,26 @@ require __DIR__ . '/nav.php';
                                 <button class="btn btn-small btn-outline" name="status" value="active">Reactivate</button>
                             <?php endif; ?>
                         </form>
+                        <?php if ($u['role'] !== 'agent'): ?>
+                        <details class="verify-tools">
+                            <summary class="small">Verify…</summary>
+                            <form method="post">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="user_id" value="<?= e($u['id']) ?>">
+                                <label class="small">What you checked
+                                    <input type="text" name="verification_note" maxlength="255" placeholder="National ID seen in person, co-op letter…">
+                                </label>
+                                <?php if (!$u['verified_at']): ?>
+                                    <button class="btn btn-small" name="verify" value="identity">Mark ID verified</button>
+                                <?php else: ?>
+                                    <button class="btn btn-small btn-danger-outline" name="verify" value="unverify">Remove verification</button>
+                                <?php endif; ?>
+                                <?php if ($u['payout_account'] && !$u['payout_verified_at']): ?>
+                                    <button class="btn btn-small btn-outline" name="verify" value="payout">Payout details checked</button>
+                                <?php endif; ?>
+                            </form>
+                        </details>
+                        <?php endif; ?>
                     <?php endif; ?>
                 </td>
             </tr>

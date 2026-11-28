@@ -12,6 +12,7 @@
         <div class="listing-meta">
             <span class="tag"><?= e($l['crop_name']) ?></span>
             <span class="tag tag-grade grade-<?= e(strtolower($l['quality_grade'])) ?>"><?= e(grade_label($l['quality_grade'])) ?></span>
+            <?php if (!empty($l['seller_verified'])): ?><span class="badge badge-verified" title="Agriplex staff checked this seller's identity">✓ Verified</span><?php endif; ?>
             <?php if (!empty($l['featured_until']) && strtotime($l['featured_until']) > time()): ?><span class="tag tag-featured">★ Featured</span><?php endif; ?>
         </div>
         <h3><a href="<?= e(url('/listing.php', ['id' => $l['id']])) ?>"><?= e($l['title']) ?></a></h3>
