@@ -103,7 +103,8 @@ All demo accounts use the password **`Agriplex@123`** (local testing only).
 
 | Email | Role |
 |---|---|
-| `admin@agriplex.test` | Admin |
+| `admin@agriplex.test` | Admin (two-factor: see below) |
+| `admin2@agriplex.test` | Second admin, for approving payouts (two-factor: see below) |
 | `farmer@agriplex.test` | Farmer (co-operative) |
 | `farmer2@agriplex.test` | Farmer |
 | `buyer@agriplex.test` | Buyer |
@@ -111,6 +112,15 @@ All demo accounts use the password **`Agriplex@123`** (local testing only).
 | `transporter2@agriplex.test` | Transporter (refrigerated) |
 | `agent@agriplex.test` | Field agent |
 | `0770000008` (phone login) | Farmer registered by the agent (no email, Shona interface) |
+
+Admins also need a code from an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis…). For the demo admins, add an account in the app with **Enter a setup key**, time-based, using these published demo keys:
+
+| Account | Setup key |
+|---|---|
+| `admin@agriplex.test` | `AGRIPLEXDEMOADMINONEKEYAAAAAAAAA` |
+| `admin2@agriplex.test` | `AGRIPLEXDEMOADMINTWOKEYAAAAAAAAA` |
+
+Without a phone, `php tests/totp_code.php admin@agriplex.test` prints the current code. Never use these keys outside the demo.
 
 ### Try the trade flow
 
@@ -223,6 +233,7 @@ Set `AGRIPLEX_ENV=production` on the live server. Agriplex then **refuses to sta
 - `debug` is on
 - the database user is `root` or has no password (`AGRIPLEX_DB_USER`, `AGRIPLEX_DB_PASS`)
 - payments are in sandbox mode (`AGRIPLEX_PAYMENT_PROVIDER=paynow`)
+- `AGRIPLEX_APP_KEY` is missing or shorter than 32 characters (it encrypts admins' two-factor secrets; generate one with `php -r "echo bin2hex(random_bytes(32));"` and keep it: changing it means every admin must set up two-factor login again)
 - the AI token is the default or shorter than 24 characters (`AGRIPLEX_AI_TOKEN`; the AI service checks this too)
 - `app_url` is not `https://` (`AGRIPLEX_APP_URL`)
 - messages only go to the log file (`AGRIPLEX_MESSAGING_DRIVER`): buyers must be warned before payments are released
@@ -235,7 +246,9 @@ Security behaviour to know about:
 - **Phone numbers:** a new phone number becomes a login number only after the user enters the 6-digit SMS code (profile page). Numbers registered by a field agent in person count as confirmed.
 - **Payout details:** changing them needs the account password, texts the owner on their existing number, and needs an SMS code for a new mobile wallet. Payouts are held for an admin to check (Admin → Payouts shows why) for 24 hours after a change, while a wallet is unconfirmed, and until staff check bank details (Admin → Users → Verify).
 - **Seller verification:** admins mark farmers and transporters as ID-verified after checking documents, with a note of what was checked. Verified sellers get a badge on their listings.
-- **Audit log:** payout confirmations and failures, dispute decisions, suspensions and verifications are recorded in Admin → Audit log.
+- **Admin two-factor login:** admins must enter a 6-digit code from an authenticator app after their password. New admins are sent to set it up (Admin → Two-factor) before they can use any page, and get 8 one-time recovery codes for a lost phone. Each code works once; wrong codes count towards the login limits. Another admin can reset two-factor login for someone who lost both their phone and recovery codes (Admin → Users), after confirming who they are.
+- **Two-admin payouts:** every manual payout is approved by one admin, then sent by a *different* admin, who records the transfer reference. Approving, sending, creating an admin and resetting two-factor login all ask for a fresh authenticator code (valid for 10 minutes). Admins create other admins under Admin → Users. If you really have a single admin, set `AGRIPLEX_PAYOUT_TWO_ADMINS=0`.
+- **Audit log:** payout approvals, confirmations and failures, dispute decisions, suspensions, verifications, new admins and two-factor changes are recorded in Admin → Audit log.
 - **Automatic release:** buyers are reminded at least 12 hours before an undisputed payment is released to the seller. If `cron/auto_confirm.php` runs late, the release date moves back rather than shortening the notice.
 
 ## 🧪 Testing
@@ -259,6 +272,7 @@ It needs the app on `http://127.0.0.1:8000`, MySQL, curl and Python 3 with Pillo
 | `04_reach` | Phone login, languages, notifications and SMS/WhatsApp queue, field agents and assisted mode, content |
 | `05_revenue` | Plans and billing, fee override, featured listings, alerts, reports, finance and supplier referrals |
 | `06_security` | Login redirect guard and limits, payout changes and holds, SMS codes, seller verification, audit log, headers, production checks, release reminder |
+| `07_admin_2fa` | Admin authenticator codes, code reuse and limits, recovery codes, setup for new admins, reset, encrypted secrets, two-admin payout approval |
 | `smoke` | Every page loaded as every type of user, failing on server errors or PHP warnings |
 
 Run one suite by name, e.g. `bash tests/run.sh --yes transport`. Settings such as `AGRIPLEX_URL`, `PHP`, `MYSQL` and `DB_NAME` can be overridden with environment variables (see `tests/lib.sh`).

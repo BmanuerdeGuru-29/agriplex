@@ -65,11 +65,18 @@ function require_login(string ...$roles): array
     if ($roles && !in_array($u['role'], $roles, true)) {
         abort(403, 'You do not have access to this page.');
     }
+    // Admins must set up two-factor login before doing anything else.
+    if (mfa_required($u) && !mfa_enabled($u) && basename($_SERVER['SCRIPT_NAME'] ?? '') !== '2fa.php') {
+        flash('info', 'Set up two-factor login to continue. Admin accounts need it.');
+        redirect('/admin/2fa.php');
+    }
     return $u;
 }
 
 /**
- * Attempt a login. Returns an error message, or null on success.
+ * Attempt a login. Returns an error message, or null when the password is
+ * right. For accounts with two-factor login the user is not logged in yet:
+ * login_pending_mfa() is then true and the code is checked on /login_2fa.php.
  */
 function attempt_login(string $email, string $password): ?string
 {
@@ -101,6 +108,47 @@ function attempt_login(string $email, string $password): ?string
             ->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
     }
 
+    if (mfa_enabled($user)) {
+        session_regenerate_id(true);
+        $_SESSION['mfa_pending'] = ['id' => (int) $user['id'], 'identifier' => $identifier, 'at' => time()];
+        return null;
+    }
+    complete_login($user, $identifier);
+    return null;
+}
+
+/** The account waiting for its two-factor code, or null. */
+function login_pending_mfa(): ?array
+{
+    $p = $_SESSION['mfa_pending'] ?? null;
+    if (!$p || $p['at'] < time() - MFA_PENDING_SECONDS) {
+        unset($_SESSION['mfa_pending']);
+        return null;
+    }
+    $s = db()->prepare("SELECT * FROM users WHERE id = ? AND status = 'active'");
+    $s->execute([$p['id']]);
+    return $s->fetch() ?: null;
+}
+
+/** Check the second step of a two-factor login. Returns an error or null. */
+function attempt_mfa_login(string $code): ?string
+{
+    $user = login_pending_mfa();
+    if ($user === null) {
+        return 'Your login timed out. Please enter your password again.';
+    }
+    if ($err = mfa_check_code($user, $code, true)) {
+        return $err;
+    }
+    $identifier = $_SESSION['mfa_pending']['identifier'];
+    unset($_SESSION['mfa_pending']);
+    complete_login($user, $identifier);
+    mark_mfa_fresh();
+    return null;
+}
+
+function complete_login(array $user, string $identifier): void
+{
     record_login_attempt($identifier, true);
     session_regenerate_id(true);
     $_SESSION['user_id'] = (int) $user['id'];
@@ -109,7 +157,6 @@ function attempt_login(string $email, string $password): ?string
         $_SESSION['lang'] = $user['language'];
     }
     db()->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')->execute([$user['id']]);
-    return null;
 }
 
 /** Failed logins allowed per account, and per IP address, within LOGIN_WINDOW_MINUTES. */

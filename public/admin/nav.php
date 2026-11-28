@@ -20,6 +20,7 @@ $adminLinks = [
     'referrals.php' => 'Referrals' . ($newReferrals ? " ($newReferrals)" : ''),
     'payouts.php'  => 'Payouts' . ($pendingPayouts ? " ($pendingPayouts)" : ''),
     'audit.php'    => 'Audit log',
+    '2fa.php'      => 'Two-factor',
 ];
 ?>
 <div class="page-head"><h1>Admin</h1></div>

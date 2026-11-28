@@ -34,6 +34,9 @@ function production_config_problems(): array
     if (!str_starts_with((string) config('app_url'), 'https://')) {
         $problems[] = 'app_url is not https:// (set AGRIPLEX_APP_URL)';
     }
+    if (strlen((string) config('app_key')) < 32) {
+        $problems[] = 'AGRIPLEX_APP_KEY is missing or shorter than 32 characters (it encrypts two-factor secrets)';
+    }
     if (!config('messaging.enabled') || config('messaging.driver') === 'log') {
         $problems[] = 'SMS/WhatsApp messaging only writes to a log file, so buyers would not be warned before payments are released (set AGRIPLEX_MESSAGING_DRIVER)';
     }

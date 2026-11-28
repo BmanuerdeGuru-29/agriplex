@@ -10,7 +10,8 @@ PAGES="/ /listings.php /listing.php?id=1 /login.php /register.php /dashboard.php
 /negotiations.php /orders.php /jobs.php /crop_doctor.php /learn.php /article.php?slug=grading-your-produce /prices.php
 /notifications.php /profile.php /plans.php /finance.php /saved_searches.php /agent/farmers.php
 /admin/index.php /admin/users.php /admin/listings.php /admin/orders.php /admin/deliveries.php /admin/disputes.php
-/admin/payments.php /admin/payouts.php /admin/articles.php /admin/partners.php /admin/referrals.php"
+/admin/payments.php /admin/payouts.php /admin/articles.php /admin/partners.php /admin/referrals.php
+/admin/audit.php /admin/2fa.php /login_2fa.php"
 
 for jar in buyer farmer t1 agent admin chipo anon; do
     problems=0

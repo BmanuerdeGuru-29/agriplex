@@ -65,11 +65,17 @@ echo "== 6. Admin payout queue (manual payouts)"
 SQL "INSERT INTO payouts (payment_id, order_id, recipient_id, type, amount, method, destination, status) SELECT p.id, p.order_id, o.seller_id, 'seller_payout', 10.00, 'ecocash', 'EcoCash 0770000002', 'pending' FROM payments p JOIN orders o ON o.id=p.order_id LIMIT 1"
 PID=$(SQL "SELECT MAX(id) FROM payouts")
 check "admin payouts page lists pending" "$(curl -s -b "$D/admin" "$B/admin/payouts.php" | grep -c "#$PID<br>")" "1"
+login admin2 admin2@agriplex.test
 r=$(postbody admin /admin/payouts.php "payout_id=$PID&action=paid&reference=x" ); check "reference required" "$(SQL "SELECT status FROM payouts WHERE id=$PID")" "pending"
-post admin /admin/payouts.php "payout_id=$PID&action=failed&note=Wrong+number" >/dev/null
-check "marked failed" "$(SQL "SELECT status FROM payouts WHERE id=$PID")" "failed"
-post admin /admin/payouts.php "payout_id=$PID&action=paid&reference=MP261127.1234.A00001" >/dev/null
-check "marked sent with reference" "$(SQL "SELECT CONCAT(status,'/',reference) FROM payouts WHERE id=$PID")" "paid/MP261127.1234.A00001"
+r=$(post admin /admin/payouts.php "payout_id=$PID&action=paid&reference=MP261127.1234.A00001" >/dev/null; get admin /admin/payouts.php | grep -c 'needs approval from another admin'); check "cannot send before approval" "$r" "1"
+post admin /admin/payouts.php "payout_id=$PID&action=approve" >/dev/null
+check "first admin approves" "$(SQL "SELECT CONCAT(status,'/',approved_by=(SELECT id FROM users WHERE email='admin@agriplex.test')) FROM payouts WHERE id=$PID")" "pending/1"
+r=$(post admin /admin/payouts.php "payout_id=$PID&action=paid&reference=MP261127.1234.A00001" >/dev/null; get admin /admin/payouts.php | grep -c 'so a different admin must send it'); check "approver cannot also send" "$r" "1"
+post admin2 /admin/payouts.php "payout_id=$PID&action=failed&note=Wrong+number" >/dev/null
+check "marked failed, approval cleared" "$(SQL "SELECT CONCAT(status,'/',approved_by IS NULL) FROM payouts WHERE id=$PID")" "failed/1"
+post admin /admin/payouts.php "payout_id=$PID&action=approve" >/dev/null
+post admin2 /admin/payouts.php "payout_id=$PID&action=paid&reference=MP261127.1234.A00001" >/dev/null
+check "second admin marks sent with reference" "$(SQL "SELECT CONCAT(status,'/',reference,'/',completed_by<>approved_by) FROM payouts WHERE id=$PID")" "paid/MP261127.1234.A00001/1"
 check "farmer cannot open payouts admin" "$(curl -s -b "$D/farmer" -o /dev/null -w '%{http_code}' "$B/admin/payouts.php")" "403"
 for p in /admin/index.php /admin/payments.php /profile.php; do check "admin $p" "$(curl -s -b "$D/admin" -o /dev/null -w '%{http_code}' "$B$p")" "200"; done
 check "buyer profile" "$(curl -s -b "$D/buyer" -o /dev/null -w '%{http_code}' "$B/profile.php")" "200"

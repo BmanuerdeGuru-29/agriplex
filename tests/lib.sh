@@ -32,10 +32,22 @@ SQL() { "$MYSQL" -u "$DB_USER" ${DB_PASS:+-p"$DB_PASS"} --default-character-set=
 # CSRF token from a page (cookie jar $1, path $2).
 tok() { curl -s -b "$D/$1" -c "$D/$1" "$B$2" | grep -o 'name="_csrf" value="[a-f0-9]*"' | head -1 | sed 's/.*value="//;s/"//'; }
 
-# Log in (jar, email or phone, [password]).
-login() { local t; t=$(tok "$1" /login.php); curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -d "_csrf=$t&email=$2&password=${3:-Agriplex@123}" "$B/login.php"; }
-# Same, printing where the login redirected to.
-login_url() { local t; t=$(tok "$1" /login.php); curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{redirect_url}" -d "_csrf=$t&email=$2&password=${3:-Agriplex@123}" "$B/login.php"; }
+# Current authenticator code for a user with two-factor login (email or phone).
+totp() { "$PHP" "$APP/tests/totp_code.php" "$1"; }
+# Log in (jar, email or phone, [password]). Accounts with two-factor login
+# (the demo admins) get the code step done too, as the phone app would.
+login() { login_url "$@" >/dev/null; }
+# Same, printing where the login finally redirected to.
+login_url() {
+    local t where
+    t=$(tok "$1" /login.php)
+    where=$(curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{redirect_url}" -d "_csrf=$t&email=$2&password=${3:-Agriplex@123}" "$B/login.php")
+    if [[ "$where" == *login_2fa.php* ]]; then
+        t=$(tok "$1" /login_2fa.php)
+        where=$(curl -s -b "$D/$1" -c "$D/$1" -o /dev/null -w "%{redirect_url}" -d "_csrf=$t&code=$(totp "$2")" "$B/login_2fa.php")
+    fi
+    printf '%s' "$where"
+}
 
 # Form data goes through stdin (-d @-): Git Bash would otherwise rewrite values
 # that look like Unix paths (e.g. "back=/listings.php") before curl sees them.

@@ -13,6 +13,9 @@ if (is_post()) {
     csrf_check();
     $email = input('email');
     $error = attempt_login($email, (string) ($_POST['password'] ?? ''));
+    if ($error === null && login_pending_mfa()) {
+        redirect('/login_2fa.php', array_filter(['next' => $next]));
+    }
     if ($error === null) {
         flash('success', 'Welcome back!');
         if ($next !== '') {

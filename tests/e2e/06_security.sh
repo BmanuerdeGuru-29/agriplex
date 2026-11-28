@@ -78,7 +78,9 @@ post buyer "/order.php?id=$O" "action=confirm" >/dev/null
 check "seller payout not auto-sent, reason recorded" "$(SQL "SELECT CONCAT(status,'/',hold_reason LIKE 'Payout details changed%') FROM payouts WHERE order_id=$O AND type='seller_payout'")" "pending/1"
 check "admin sees why it is held" "$(get admin '/admin/payouts.php?status=pending' | grep -c 'Held: Payout details changed')" "1"
 PO=$(SQL "SELECT id FROM payouts WHERE order_id=$O AND type='seller_payout'")
-post admin /admin/payouts.php "payout_id=$PO&action=paid&reference=MP261128.0001.B00001&note=Called+Tendai+on+0770000002" >/dev/null
+login admin2 admin2@agriplex.test
+post admin /admin/payouts.php "payout_id=$PO&action=approve" >/dev/null
+post admin2 /admin/payouts.php "payout_id=$PO&action=paid&reference=MP261128.0001.B00001&note=Called+Tendai+on+0770000002" >/dev/null
 check "admin confirmation is logged" "$(SQL "SELECT COUNT(*) FROM admin_actions WHERE action='payout.confirm_sent' AND target_id=$PO")" "1"
 
 echo "== 5. New phone numbers need a code before they can log in"

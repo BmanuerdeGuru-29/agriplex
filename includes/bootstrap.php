@@ -21,6 +21,7 @@ require __DIR__ . '/i18n.php';
 require __DIR__ . '/notify.php';
 require __DIR__ . '/auth.php';
 require __DIR__ . '/security.php';
+require __DIR__ . '/mfa.php';
 
 enforce_production_config();
 

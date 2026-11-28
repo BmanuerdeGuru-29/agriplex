@@ -19,6 +19,11 @@ $config = [
     // or log-only messaging (see includes/security.php).
     'env'       => getenv('AGRIPLEX_ENV') ?: 'development',
 
+    // Secret used to encrypt two-factor secrets at rest. 32+ random characters,
+    // e.g. `php -r "echo bin2hex(random_bytes(32));"`. Required in production.
+    // Changing it makes existing authenticator setups unreadable.
+    'app_key'   => getenv('AGRIPLEX_APP_KEY') ?: '',
+
     // IP addresses of your own reverse proxies / load balancers. Only requests
     // from these may set X-Forwarded-For (used for login rate limits).
     'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',', (string) getenv('AGRIPLEX_TRUSTED_PROXIES'))))),
@@ -90,6 +95,12 @@ $config = [
 
     // SMS / WhatsApp notifications. 'log' writes to storage/logs/messages.log.
     // Queued messages are sent by cron/send_messages.php.
+    // Manual payouts: one admin approves, a different admin sends the money and
+    // records the reference. Turn off only if you have a single admin.
+    'payouts' => [
+        'two_admin_approval' => (getenv('AGRIPLEX_PAYOUT_TWO_ADMINS') ?: '1') === '1',
+    ],
+
     'messaging' => [
         'enabled' => true,
         'driver'  => getenv('AGRIPLEX_MESSAGING_DRIVER') ?: 'log',

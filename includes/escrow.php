@@ -426,8 +426,37 @@ function create_payout(array $payment, array $order, string $type, float $amount
     return null;
 }
 
-/** Admin confirms a manual payout was sent. */
-function complete_payout(int $payoutId, array $admin, string $reference, string $note): ?string
+function payouts_need_two_admins(): bool
+{
+    return (bool) config('payouts.two_admin_approval', true);
+}
+
+/**
+ * First admin checks a manual payout (recipient, amount, destination, any hold
+ * reason) and approves it. A different admin then sends it.
+ */
+function approve_payout(int $payoutId, array $admin, string $code): ?string
+{
+    if ($admin['role'] !== 'admin') {
+        return 'Only admins can approve payouts.';
+    }
+    if ($err = require_fresh_mfa($admin, $code)) {
+        return $err;
+    }
+    $s = db()->prepare("UPDATE payouts SET approved_by = ?, approved_at = NOW() WHERE id = ? AND status IN ('pending', 'failed') AND approved_by IS NULL");
+    $s->execute([$admin['id'], $payoutId]);
+    if (!$s->rowCount()) {
+        return 'This payout is not waiting for approval.';
+    }
+    $p = db()->prepare('SELECT amount, destination FROM payouts WHERE id = ?');
+    $p->execute([$payoutId]);
+    $po = $p->fetch();
+    log_admin_action($admin, 'payout.approve', 'payout', $payoutId, money($po['amount']) . ' to ' . $po['destination']);
+    return null;
+}
+
+/** Admin confirms a manual payout was sent (after another admin approved it). */
+function complete_payout(int $payoutId, array $admin, string $reference, string $note, string $code = ''): ?string
 {
     if ($admin['role'] !== 'admin') {
         return 'Only admins can confirm payouts.';
@@ -435,9 +464,26 @@ function complete_payout(int $payoutId, array $admin, string $reference, string 
     if (mb_strlen($reference) < 3) {
         return 'Enter the transfer reference (EcoCash/OneMoney transaction ID or bank reference).';
     }
+    $p = db()->prepare('SELECT * FROM payouts WHERE id = ?');
+    $p->execute([$payoutId]);
+    $current = $p->fetch();
+    if (!$current || !in_array($current['status'], ['pending', 'failed'], true)) {
+        return 'This payout is not pending.';
+    }
+    if (payouts_need_two_admins()) {
+        if ($current['approved_by'] === null) {
+            return 'This payout needs approval from another admin before it is sent.';
+        }
+        if ((int) $current['approved_by'] === (int) $admin['id']) {
+            return 'You approved this payout, so a different admin must send it.';
+        }
+    }
+    if ($err = require_fresh_mfa($admin, $code)) {
+        return $err;
+    }
     $s = db()->prepare("UPDATE payouts SET status = 'paid', reference = ?, note = CONCAT_WS(' | ', note, NULLIF(?, '')), completed_at = NOW(), completed_by = ?
-                        WHERE id = ? AND status IN ('pending', 'failed')");
-    $s->execute([mb_substr($reference, 0, 100), mb_substr($note, 0, 200), $admin['id'], $payoutId]);
+                        WHERE id = ? AND status IN ('pending', 'failed')" . (payouts_need_two_admins() ? ' AND approved_by IS NOT NULL AND approved_by <> ?' : ''));
+    $s->execute(array_merge([mb_substr($reference, 0, 100), mb_substr($note, 0, 200), $admin['id'], $payoutId], payouts_need_two_admins() ? [$admin['id']] : []));
     if (!$s->rowCount()) {
         return 'This payout is not pending.';
     }
@@ -459,7 +505,9 @@ function fail_payout(int $payoutId, array $admin, string $note): ?string
     if (mb_strlen($note) < 3) {
         return 'Say why the payout failed.';
     }
-    $s = db()->prepare("UPDATE payouts SET status = 'failed', note = CONCAT_WS(' | ', note, ?), completed_by = ? WHERE id = ? AND status = 'pending'");
+    // A failed payout must be approved again before it is retried.
+    $s = db()->prepare("UPDATE payouts SET status = 'failed', note = CONCAT_WS(' | ', note, ?), completed_by = ?, approved_by = NULL, approved_at = NULL
+                        WHERE id = ? AND status = 'pending'");
     $s->execute([mb_substr($note, 0, 200), $admin['id'], $payoutId]);
     if (!$s->rowCount()) {
         return 'This payout is not pending.';

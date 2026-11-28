@@ -72,6 +72,8 @@ $users = [
     ['agent',       'Kudzai Sibanda', 'Mutoko Farmers Union',             'agent@agriplex.test',       '0770000007', 'Mutoko',   'Mashonaland East',   null,      null,         null],
     // Registered by the field agent: no email, logs in with phone 0770000008.
     ['farmer',      'Chipo Mutasa',   null,                               null,                        '0770000008', 'Mutoko',   'Mashonaland East',   'ecocash', '0770000008', 'Chipo Mutasa'],
+    // Second admin, so payouts can be approved by one admin and sent by another.
+    ['admin',       'Ops Admin',      'Agriplex',                         'admin2@agriplex.test',      '0770000009', 'Harare',   'Harare',             null,      null,         null],
 ];
 $insUser = $pdo->prepare(
     'INSERT INTO users (role, name, organization, email, phone, login_phone, phone_verified_at, password_hash, district, state,
@@ -85,6 +87,14 @@ foreach ($users as $u) {
 }
 
 $pdo->prepare('UPDATE users SET agent_id = ? WHERE id = ?')->execute([$ids['agent@agriplex.test'], $ids['0770000008']]);
+
+// Demo admins have two-factor login set up with these published keys (demo only:
+// add one to an authenticator app to log in). Real admins set up their own.
+$demoTotp = ['admin@agriplex.test' => 'AGRIPLEXDEMOADMINONEKEYAAAAAAAAA', 'admin2@agriplex.test' => 'AGRIPLEXDEMOADMINTWOKEYAAAAAAAAA'];
+$setTotp = $pdo->prepare('UPDATE users SET totp_secret = ?, totp_enabled_at = NOW() WHERE id = ?');
+foreach ($demoTotp as $email => $secret) {
+    $setTotp->execute(['plain:' . $secret, $ids[$email]]);
+}
 
 // Transporter vehicles and the provinces they cover.
 $insProfile = $pdo->prepare(

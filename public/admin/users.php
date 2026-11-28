@@ -9,20 +9,24 @@ if (is_post() && input('action') === 'create_agent') {
     $email = mb_strtolower(input('email'));
     $phone = normalise_zw_mobile(input('phone'));
     $password = (string) ($_POST['password'] ?? '');
+    $newRole = input('new_role') === 'admin' ? 'admin' : 'agent';
     $taken = db()->prepare('SELECT 1 FROM users WHERE email = ? OR (login_phone IS NOT NULL AND login_phone = ?)');
     $taken->execute([$email, $phone]);
     if (mb_strlen($name) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL) || $phone === null || strlen($password) < 8 || input('district') === '' || input('state') === '') {
         flash('error', 'Enter a name, a valid email, a Zimbabwean mobile number, district, province and a password of at least 8 characters.');
     } elseif ($taken->fetchColumn()) {
         flash('error', 'That email or mobile number is already registered.');
+    } elseif ($newRole === 'admin' && ($err = require_fresh_mfa($me, input('code')))) {
+        flash('error', $err);
     } else {
+        // New admins must set up two-factor login the first time they log in.
         db()->prepare(
-            "INSERT INTO users (role, name, organization, email, phone, login_phone, phone_verified_at, password_hash, district, state) VALUES ('agent', ?, ?, ?, ?, ?, NOW(), ?, ?, ?)"
-        )->execute([$name, input('organization') ?: null, $email, $phone, $phone, password_hash($password, PASSWORD_DEFAULT), input('district'), input('state')]);
-        log_admin_action($me, 'agent.create', 'user', (int) db()->lastInsertId(), "$name, $email, $phone");
-        flash('success', 'Field agent ' . $name . ' created.');
+            'INSERT INTO users (role, name, organization, email, phone, login_phone, phone_verified_at, password_hash, district, state) VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?)'
+        )->execute([$newRole, $name, input('organization') ?: null, $email, $phone, $phone, password_hash($password, PASSWORD_DEFAULT), input('district'), input('state')]);
+        log_admin_action($me, $newRole . '.create', 'user', (int) db()->lastInsertId(), "$name, $email, $phone");
+        flash('success', ($newRole === 'admin' ? 'Admin ' : 'Field agent ') . $name . ' created.' . ($newRole === 'admin' ? ' They will set up two-factor login when they first log in.' : ''));
     }
-    redirect('/admin/users.php', ['role' => 'agent']);
+    redirect('/admin/users.php', ['role' => $newRole]);
 }
 
 if (is_post()) {
@@ -38,6 +42,16 @@ if (is_post()) {
             log_admin_action($me, $status === 'active' ? 'user.reactivate' : 'user.suspend', 'user', $id);
         }
         flash('success', 'User ' . ($status === 'active' ? 'reactivated' : 'suspended') . '.');
+    } elseif (input('action') === 'reset_mfa') {
+        // Another admin lost their phone and recovery codes: they set it up again at next login.
+        if ($err = require_fresh_mfa($me, input('code'))) {
+            flash('error', $err);
+        } else {
+            db()->prepare("UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL WHERE id = ? AND role = 'admin'")->execute([$id]);
+            db()->prepare('DELETE FROM recovery_codes WHERE user_id = ?')->execute([$id]);
+            log_admin_action($me, 'mfa.reset', 'user', $id, 'Two-factor login reset; must be set up again at next login');
+            flash('success', 'Two-factor login reset. They must set it up again before using admin pages.');
+        }
     } elseif (in_array(input('verify'), ['identity', 'unverify', 'payout'], true)) {
         $note = mb_substr(input('verification_note'), 0, 255);
         if (input('verify') === 'identity' && mb_strlen($note) < 5) {
@@ -93,7 +107,7 @@ require __DIR__ . '/nav.php';
 </form>
 
 <details class="card">
-    <summary><strong>Create a field agent</strong></summary>
+    <summary><strong>Create a field agent or admin</strong></summary>
     <form method="post" class="grid-3">
         <?= csrf_field() ?>
         <input type="hidden" name="action" value="create_agent">
@@ -104,7 +118,11 @@ require __DIR__ . '/nav.php';
         <label>District <input type="text" name="district" required></label>
         <label>Province <select name="state"><?php foreach (ZW_PROVINCES as $p): ?><option><?= e($p) ?></option><?php endforeach; ?></select></label>
         <label>Starting password <input type="password" name="password" minlength="8" required></label>
-        <div><button class="btn" type="submit">Create agent</button></div>
+        <label>Account type
+            <select name="new_role"><option value="agent">Field agent</option><option value="admin">Admin (can approve and send payouts)</option></select>
+        </label>
+        <?php if (!mfa_fresh()): ?><label>Your authenticator code <span class="muted">(needed to create an admin)</span><input type="text" name="code" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></label><?php endif; ?>
+        <div><button class="btn" type="submit">Create account</button></div>
     </form>
 </details>
 
@@ -155,6 +173,15 @@ require __DIR__ . '/nav.php';
                             </form>
                         </details>
                         <?php endif; ?>
+                    <?php endif; ?>
+                    <?php if ($u['role'] === 'admin' && (int) $u['id'] !== (int) $me['id'] && $u['totp_enabled_at']): ?>
+                        <form method="post" class="inline">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="user_id" value="<?= e($u['id']) ?>">
+                            <input type="hidden" name="action" value="reset_mfa">
+                            <?php if (!mfa_fresh()): ?><input type="text" name="code" placeholder="Your code" inputmode="numeric" maxlength="7" class="code-input-small"><?php endif; ?>
+                            <button class="btn btn-small btn-danger-outline" type="submit" data-confirm="Reset two-factor login for <?= e($u['name']) ?>? Only do this after confirming who they are (call them).">Reset two-factor</button>
+                        </form>
                     <?php endif; ?>
                 </td>
             </tr>
