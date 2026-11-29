@@ -182,15 +182,21 @@ A small Python service grades produce photos and screens crop photos for disease
 - **Proof-of-delivery** and **dispute** photos are graded against the grade agreed in the order, so buyers and admins see a second opinion before releasing money.
 - **Crop doctor** (`/crop_doctor.php`, free) suggests likely diseases, pests or deficiencies from a leaf photo, with practical next steps.
 
-Start it alongside the PHP server:
+Start it alongside the PHP server, together with the worker that sends queued photos to it:
 
 ```powershell
 python ai/server.py
 ```
 
+```powershell
+C:\xampp\php\php.exe cron/ai_worker.php --loop
+```
+
+Pages never wait for the AI: they add each check to a queue and return straight away. The worker runs the checks, usually within seconds. The crop doctor page shows "Checking your photo…" and refreshes itself until the result is ready. On a server, schedule `php cron/ai_worker.php` every minute, or keep `--loop` running under systemd or supervisor. Under PHP-FPM a check also starts as soon as the page has been sent. If the AI service is down, a check is tried 3 times, at least a minute apart, and then dropped. Crop doctor photos are kept privately in `storage/doctor/` only until they have been checked.
+
 It needs Python 3.10+ with Pillow and NumPy (`ai/requirements.txt`). Out of the box it uses an **offline colour analysis**: no internet and no model downloads, but only a rough guide (results are marked low confidence). For much better results, install the optional `anthropic` package and set `ANTHROPIC_API_KEY`; the service then uses **Claude vision** (`claude-opus-5-5`, override with `AGRIPLEX_AI_MODEL`) and falls back to the offline check if a call fails. Each check sends one downscaled photo to the Claude API and is billed to that key.
 
-Settings: `ai.url` / `AGRIPLEX_AI_URL` (default `http://127.0.0.1:8090`) and a shared `AGRIPLEX_AI_TOKEN` that must match on both sides. Set a strong token outside local development. If the service isn't running, listings, deliveries and disputes still work; the checks are just skipped.
+Settings: `ai.url` / `AGRIPLEX_AI_URL` (default `http://127.0.0.1:8090`) and a shared `AGRIPLEX_AI_TOKEN` that must match on both sides. Set a strong token outside local development. If the service isn't running, listings, deliveries and disputes still work; the checks are just skipped. Each user can run 20 checks an hour, each IP address 40, and the whole site 2,000 a day (`limits.ai`), which caps what the Claude API key can be billed.
 
 Run the Python tests with:
 
@@ -206,7 +212,9 @@ Agriplex is set up for the Zimbabwean market: prices and payments are in **US do
 - **Payouts are manual:** Paynow has no public payout or refund API, so seller payments and buyer refunds appear in **Admin → Payouts**. An admin sends each one (EcoCash, OneMoney, InnBucks or bank transfer) and records the transfer reference. Farmers add their payout details on their **Profile** page. Mobile-money payments are refunded to the number that paid.
 - **Status updates:** Paynow posts results to `POST /webhooks/payment.php` (hash-verified, processed once per reference and status). The payment status page also asks Paynow directly, which is what makes payments work on localhost where Paynow cannot reach the site.
 - **Fee:** buyers pay a 2% platform fee (`payments.buyer_fee_percent`). It is refunded on full refunds and kept on releases and partial refunds.
-- **Auto-confirm:** after the seller marks an order delivered, the buyer has 48 hours (`payments.auto_confirm_hours`) to confirm or dispute. Schedule this every 15 minutes:
+- **Paying in time:** once an offer is accepted, the buyer has 48 hours (`payments.unpaid_order_hours`) to pay. They are reminded 12 hours before the deadline. After it, the order is cancelled and the quantity goes back on the listing, so nobody can tie up a farmer's stock by agreeing and never paying. A checkout started in the last 30 minutes is given time to finish, and money that still arrives after cancellation is refunded automatically.
+- **Exact amounts:** prices, fees, totals, refunds and payouts are calculated in whole cents, never with floating-point numbers.
+- **Auto-confirm:** after the seller marks an order delivered, the buyer has 48 hours (`payments.auto_confirm_hours`) to confirm or dispute. Schedule this every 15 minutes (it also handles payment reminders and unpaid orders):
   ```powershell
   C:\xampp\php\php.exe cron/auto_confirm.php
   ```
@@ -243,6 +251,9 @@ In production the session cookie is always marked secure and HSTS is sent. If HT
 Security behaviour to know about:
 
 - **Login limits:** 5 failed logins per account, or 30 per IP address, in 15 minutes locks further tries for 15 minutes. Run `cron/daily.php` daily to prune old records.
+- **Other rate limits** (`limits` in `config/config.php`, each per user, per IP address and/or site-wide): 5 sign-ups per IP address an hour, 30 offers per user an hour, 20 new listings a day, 60 dispute messages or transport bids an hour, the AI limits above, and 20 SMS/WhatsApp alerts per user a day (after that, alerts appear in the app only). As a backstop, one account can send at most 300 forms an hour; beyond that it gets HTTP 429.
+- **Sessions:** a signed-in session ends after 12 hours without activity or 7 days in total; for admins, after 30 minutes or 12 hours (`session` in `config/config.php`).
+- **Photos:** every uploaded photo is decoded and saved again as a new WebP image. That removes location (GPS) and camera data, turns the photo the right way up, and shrinks it to at most 1280 pixels (listing cards use a 480-pixel version). Images over 30 megapixels are refused.
 - **Phone numbers:** a new phone number becomes a login number only after the user enters the 6-digit SMS code (profile page). Numbers registered by a field agent in person count as confirmed.
 - **Payout details:** changing them needs the account password, texts the owner on their existing number, and needs an SMS code for a new mobile wallet. Payouts are held for an admin to check (Admin → Payouts shows why) for 24 hours after a change, while a wallet is unconfirmed, and until staff check bank details (Admin → Users → Verify).
 - **Seller verification:** admins mark farmers and transporters as ID-verified after checking documents, with a note of what was checked. Verified sellers get a badge on their listings.
@@ -273,6 +284,7 @@ It needs the app on `http://127.0.0.1:8000`, MySQL, curl and Python 3 with Pillo
 | `05_revenue` | Plans and billing, fee override, featured listings, alerts, reports, finance and supplier referrals |
 | `06_security` | Login redirect guard and limits, payout changes and holds, SMS codes, seller verification, audit log, headers, production checks, release reminder |
 | `07_admin_2fa` | Admin authenticator codes, code reuse and limits, recovery codes, setup for new admins, reset, encrypted secrets, two-admin payout approval |
+| `08_limits_and_queues` | Unpaid orders expiring, rate limits, photo cleaning and resizing, the AI queue, amounts in cents, session timeouts |
 | `smoke` | Every page loaded as every type of user, failing on server errors or PHP warnings |
 
 Run one suite by name, e.g. `bash tests/run.sh --yes transport`. Settings such as `AGRIPLEX_URL`, `PHP`, `MYSQL` and `DB_NAME` can be overridden with environment variables (see `tests/lib.sh`).
@@ -281,7 +293,7 @@ Run one suite by name, e.g. `bash tests/run.sh --yes transport`. Settings such a
 
 ```
 config/        App, database and payment settings (config.local.php overrides)
-cron/          Scheduled jobs (auto-confirm deliveries, send SMS/WhatsApp, daily reminders)
+cron/          Scheduled jobs (order deadlines, AI worker, send SMS/WhatsApp, daily housekeeping)
 lang/          Interface strings: English, chiShona, isiNdebele
 database/      schema.sql, migrations/, install.php and migrate.php
 includes/      Bootstrap, auth, marketplace, escrow, disputes & ratings, layout

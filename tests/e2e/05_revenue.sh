@@ -82,8 +82,7 @@ check "agent can't buy a plan for a farmer" "$(postbody agent /plans.php "plan=c
 
 echo "== 6. Input suppliers and sponsored content"
 python -W ignore -c "import sys; sys.path.insert(0, r'$APP/ai'); import test_analysis as t; open(r'$S/sick.jpg','wb').write(t.leaf(lesions=40))"
-t=$(tok farmer /crop_doctor.php)
-R=$(curl -s -b "$D/farmer" -F "_csrf=$t" -F crop=Tomato -F "photo=@$S/sick.jpg" "$B/crop_doctor.php")
+R=$(doctor farmer Tomato "$S/sick.jpg")
 check "crop doctor shows partner suppliers for province" "$(echo "$R" | grep -c 'GreenLeaf Agro Supplies (demo)')" "1"
 check "suppliers labelled as partners" "$(echo "$R" | grep -c 'badge-sponsored')" "1"
 SUP=$(SQL "SELECT id FROM partners WHERE name='GreenLeaf Agro Supplies (demo)'")

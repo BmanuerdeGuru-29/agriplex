@@ -59,7 +59,7 @@ if ($me['role'] === 'farmer') {
         ['Completed orders', number_format((int) $c['completed']), url('/orders.php', ['status' => 'completed'])],
         ['Total paid', money($c['spent']), url('/orders.php', ['status' => 'all'])],
     ];
-    $addTodos("o.buyer_id = ? AND o.status = 'agreed'", [$id], fn ($o) => 'Pay for order #' . $o['id'] . ' (' . money((float) $o['total_amount'] + (float) $o['platform_fee']) . ')');
+    $addTodos("o.buyer_id = ? AND o.status = 'agreed'", [$id], fn ($o) => 'Pay for order #' . $o['id'] . ' (' . money(money_sum($o['total_amount'], $o['platform_fee'])) . ')');
     $addTodos("o.buyer_id = ? AND o.status IN ('in_transit','delivered')", [$id], fn ($o) => ($o['status'] === 'delivered' ? 'Confirm delivery or raise a dispute: order #' : 'Confirm delivery when order #') . $o['id'] . ($o['status'] === 'delivered' ? '' : ' arrives'));
 }
 

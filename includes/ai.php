@@ -1,9 +1,11 @@
 <?php
 /**
- * Client for the Python AI service (ai/server.py) and storage of its results.
+ * Client for the Python AI service (ai/server.py), the queue of AI checks and
+ * storage of their results.
  *
- * AI checks never block a user action: if the service is down or slow, the
- * photo is saved as usual and the check is simply skipped.
+ * AI checks never block a page: pages add a job to the ai_jobs queue and
+ * return at once; cron/ai_worker.php sends the photos to the AI service. If
+ * the service is down, jobs are retried and the rest of the app carries on.
  */
 
 declare(strict_types=1);
@@ -61,18 +63,126 @@ function ai_health(): ?array
     return is_array($data) ? $data : null;
 }
 
-/**
- * Run an AI check on a stored photo and save the result.
- * $links: any of listing_id, order_id, delivery_event_id, dispute_message_id.
- * Returns the saved assessment row, or null if the check was skipped.
- */
-function ai_check_and_store(string $kind, string $assessmentKind, string $file, string $crop, ?int $userId, array $links = []): ?array
+// ---------------------------------------------------------------------------
+// Queue
+// ---------------------------------------------------------------------------
+
+const AI_JOB_MAX_ATTEMPTS  = 3;
+const AI_JOB_STALE_MINUTES = 5;  // a 'running' job older than this was interrupted
+const AI_JOB_RETRY_MINUTES = 1;  // wait before retrying a job that failed because the service was down
+
+/** Folder holding the photos of each storage area. */
+function ai_photo_path(string $area, string $photo): ?string
 {
-    [$r, $err] = ai_analyse($kind, $file, $crop);
-    if ($r === null) {
+    $dir = match ($area) {
+        'listing'  => config('uploads.listing_dir'),
+        'delivery' => config('transport.photo_dir'),
+        'dispute'  => config('storage.dispute_dir'),
+        'doctor'   => config('storage.doctor_dir'),
+        default    => null,
+    };
+    return $dir && preg_match('/^[a-f0-9]{32}\.(jpg|png|webp)$/', $photo) ? $dir . '/' . $photo : null;
+}
+
+/**
+ * Queue an AI check of a stored photo. $links: any of listing_id, order_id,
+ * delivery_event_id, dispute_message_id. Returns the job id, or null when AI
+ * checks are off or the rate limit (config limits.ai) has been reached.
+ */
+function ai_queue(string $kind, string $assessmentKind, string $area, string $photo, string $crop, ?int $userId, array $links = []): ?int
+{
+    if (!config('ai.enabled') || ai_photo_path($area, $photo) === null) {
         return null;
     }
-    return ai_store($assessmentKind, $r, $crop, $userId, $links);
+    $subjects = ['ip' => PHP_SAPI === 'cli' ? 'cli' : client_ip(), 'global' => 'all'] + ($userId ? ['user' => $userId] : []);
+    if (!rate_allow('ai', $subjects)) {
+        return null;
+    }
+    db()->prepare('INSERT INTO ai_jobs (kind, assessment_kind, photo_area, photo, crop, user_id, links) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        ->execute([$kind, $assessmentKind, $area, $photo, $crop !== '' ? mb_substr($crop, 0, 80) : null, $userId, $links ? json_encode($links) : null]);
+    $jobId = (int) db()->lastInsertId();
+
+    // Under PHP-FPM the job can run straight after the page has been sent.
+    // Otherwise (e.g. the built-in server) the worker picks it up.
+    if (config('ai.run_after_response', true) && function_exists('fastcgi_finish_request') && PHP_SAPI !== 'cli') {
+        register_shutdown_function(static function () use ($jobId): void {
+            fastcgi_finish_request();
+            ai_run_queue(1, 0, $jobId);
+        });
+    }
+    return $jobId;
+}
+
+/** One AI job by id. */
+function ai_job(int $jobId): ?array
+{
+    $s = db()->prepare('SELECT * FROM ai_jobs WHERE id = ?');
+    $s->execute([$jobId]);
+    return $s->fetch() ?: null;
+}
+
+/**
+ * Process queued jobs: up to $limit jobs, stopping after $seconds (0 = no time
+ * limit). With $onlyId, process just that job if it is still queued.
+ * Returns [done, failed].
+ */
+function ai_run_queue(int $limit = 20, int $seconds = 50, ?int $onlyId = null): array
+{
+    $pdo = db();
+    // Interrupted jobs go back in the queue (or fail after the last attempt).
+    $pdo->exec("UPDATE ai_jobs SET status = IF(attempts >= " . AI_JOB_MAX_ATTEMPTS . ", 'failed', 'queued'),
+                  error = IF(attempts >= " . AI_JOB_MAX_ATTEMPTS . ", 'Interrupted too many times', error)
+                WHERE status = 'running' AND started_at < NOW() - INTERVAL " . AI_JOB_STALE_MINUTES . ' MINUTE');
+
+    $start = time();
+    $done = $failed = 0;
+    for ($i = 0; $i < $limit && ($seconds === 0 || time() - $start < $seconds); $i++) {
+        // Claim one job atomically so two workers never take the same one.
+        $claim = $pdo->prepare(
+            "UPDATE ai_jobs SET status = 'running', started_at = NOW(), attempts = attempts + 1, id = LAST_INSERT_ID(id)
+             WHERE status = 'queued' AND (started_at IS NULL OR started_at < NOW() - INTERVAL " . AI_JOB_RETRY_MINUTES . ' MINUTE)'
+            . ($onlyId ? ' AND id = ?' : '') . ' ORDER BY id LIMIT 1'
+        );
+        $claim->execute($onlyId ? [$onlyId] : []);
+        if (!$claim->rowCount()) {
+            break;
+        }
+        $job = ai_job((int) $pdo->lastInsertId());
+        ai_process_job($job) ? $done++ : $failed++;
+    }
+    return [$done, $failed];
+}
+
+/** Run one claimed job. Returns true when a result was stored. */
+function ai_process_job(array $job): bool
+{
+    $file = ai_photo_path($job['photo_area'], $job['photo']);
+    $links = $job['links'] ? (array) json_decode($job['links'], true) : [];
+    [$r, $err] = $file && is_file($file) ? ai_analyse($job['kind'], $file, (string) $job['crop']) : [null, 'The photo is no longer available.'];
+
+    if ($r !== null) {
+        $row = ai_store($job['assessment_kind'], $r, (string) $job['crop'], $job['user_id'] !== null ? (int) $job['user_id'] : null, $links);
+        db()->prepare("UPDATE ai_jobs SET status = 'done', assessment_id = ?, error = NULL, finished_at = NOW() WHERE id = ?")
+            ->execute([$row['id'], $job['id']]);
+        ai_forget_photo($job);
+        return true;
+    }
+    // Service down or busy: try again on a later run, up to the attempt limit.
+    $retry = $err === 'The AI service is not available right now.' && (int) $job['attempts'] < AI_JOB_MAX_ATTEMPTS;
+    db()->prepare('UPDATE ai_jobs SET status = ?, error = ?, finished_at = IF(? = \'failed\', NOW(), NULL) WHERE id = ?')
+        ->execute([$retry ? 'queued' : 'failed', mb_substr((string) $err, 0, 255), $retry ? 'queued' : 'failed', $job['id']]);
+    if (!$retry) {
+        ai_forget_photo($job);
+    }
+    return false;
+}
+
+/** Crop doctor photos are kept only until they have been checked. */
+function ai_forget_photo(array $job): void
+{
+    if ($job['photo_area'] === 'doctor' && ($file = ai_photo_path('doctor', $job['photo']))) {
+        @unlink($file);
+    }
 }
 
 function ai_store(string $assessmentKind, array $r, string $crop, ?int $userId, array $links = []): array
@@ -120,12 +230,12 @@ function ai_grade_listing_photo(int $listingId, string $photo, int $cropId, int 
 {
     $s = db()->prepare('SELECT name FROM crops WHERE id = ?');
     $s->execute([$cropId]);
-    ai_check_and_store('grade', 'listing', config('uploads.listing_dir') . '/' . $photo, (string) $s->fetchColumn(), $userId, ['listing_id' => $listingId]);
+    ai_queue('grade', 'listing', 'listing', $photo, (string) $s->fetchColumn(), $userId, ['listing_id' => $listingId]);
 }
 
 function ai_grade_dispute_photo(int $orderId, int $messageId, string $photo, int $userId): void
 {
-    ai_check_and_store('grade', 'dispute', config('storage.dispute_dir') . '/' . $photo, order_crop_name($orderId), $userId,
+    ai_queue('grade', 'dispute', 'dispute', $photo, order_crop_name($orderId), $userId,
         ['order_id' => $orderId, 'dispute_message_id' => $messageId]);
 }
 

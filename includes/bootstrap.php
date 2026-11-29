@@ -34,8 +34,12 @@ session_set_cookie_params([
     // Always secure in production, even when TLS ends at a proxy.
     'secure'   => is_production() || request_is_https(),
 ]);
+// Keep session files at least as long as the longest idle limit; the limits
+// themselves are enforced in enforce_session_limits().
+ini_set('session.gc_maxlifetime', (string) max(session_limits('buyer')[0], session_limits('admin')[0]));
 if (PHP_SAPI !== 'cli') {
     session_start();
+    enforce_session_limits();
     send_security_headers();
     header('Vary: Save-Data');
 } else {

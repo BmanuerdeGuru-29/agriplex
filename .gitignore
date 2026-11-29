@@ -7,6 +7,8 @@ storage/disputes/*
 !storage/disputes/.gitkeep
 storage/deliveries/*
 !storage/deliveries/.gitkeep
+storage/doctor/*
+!storage/doctor/.gitkeep
 __pycache__/
 *.pyc
 storage/logs/

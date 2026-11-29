@@ -2,7 +2,7 @@
 <article class="listing-card">
     <a href="<?= e(url('/listing.php', ['id' => $l['id']])) ?>" class="listing-photo">
         <?php if ($l['photo_path']): ?>
-            <img src="<?= e(upload_url($l['photo_path'])) ?>" alt="<?= e($l['title']) ?>" loading="lazy">
+            <img src="<?= e(upload_thumb_url($l['photo_path'])) ?>" alt="<?= e($l['title']) ?>" loading="lazy" decoding="async">
         <?php else: ?>
             <?php [$cropIcon, $cropClass] = crop_visual($l['crop_name'], $l['crop_category'] ?? ''); ?>
             <span class="photo-placeholder <?= e($cropClass) ?>"><span aria-hidden="true"><?= $cropIcon ?></span></span>

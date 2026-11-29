@@ -74,6 +74,16 @@ function upload_url(?string $file): ?string
     return $file ? url(config('uploads.listing_url') . '/' . rawurlencode($file)) : null;
 }
 
+/** Small version of a listing photo for cards, or the full photo for older uploads without one. */
+function upload_thumb_url(?string $file): ?string
+{
+    if (!$file) {
+        return null;
+    }
+    $thumb = photo_thumb_name($file);
+    return is_file(config('uploads.listing_dir') . '/' . $thumb) ? upload_url($thumb) : upload_url($file);
+}
+
 function redirect(string $path, array $query = []): never
 {
     header('Location: ' . url($path, $query));
@@ -129,6 +139,63 @@ function parse_amount(string $value): ?float
 }
 
 // ---------------------------------------------------------------------------
+// Money in whole cents
+// ---------------------------------------------------------------------------
+// Amounts are stored as DECIMAL(…, 2) and arrive from the database as strings
+// such as "12.50". Arithmetic is done in integer cents so no rounding error
+// from binary floats can creep in; results go back as "12.50" strings.
+
+/** Whole cents from a decimal string or number. A third decimal rounds half up ("1.005" → 101). */
+function to_cents(string|int|float|null $value): int
+{
+    if ($value === null || $value === '') {
+        return 0;
+    }
+    if (is_int($value)) {
+        return $value * 100;
+    }
+    if (is_float($value)) {
+        $value = sprintf('%.6F', $value);
+    }
+    $value = str_replace([',', ' '], '', $value);
+    if (!preg_match('/^([+-]?)(\d*)(?:\.(\d*))?$/', $value, $m) || ($m[2] === '' && ($m[3] ?? '') === '')) {
+        throw new InvalidArgumentException('Not an amount: ' . $value);
+    }
+    $frac = str_pad($m[3] ?? '', 3, '0');
+    $cents = (int) $m[2] * 100 + (int) substr($frac, 0, 2) + ((int) $frac[2] >= 5 ? 1 : 0);
+    return $m[1] === '-' ? -$cents : $cents;
+}
+
+/** "12.34" from 1234 cents (for storing and for money()). */
+function cents_to_decimal(int $cents): string
+{
+    $sign = $cents < 0 ? '-' : '';
+    $cents = abs($cents);
+    return $sign . intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
+}
+
+/** $percent of an amount in cents, rounded half up to a whole cent (2.5% of 1999 → 50). */
+function cents_percent(int $cents, string|int|float $percent): int
+{
+    $basisPoints = to_cents($percent); // 2.5 % → 250
+    $product = abs($cents) * $basisPoints;
+    $result = intdiv($product + 5000, 10000);
+    return $cents < 0 ? -$result : $result;
+}
+
+/** Price per unit × quantity (both with up to 2 decimals), in cents, rounded half up. */
+function line_total_cents(string|int|float $pricePerUnit, string|int|float $quantity): int
+{
+    return intdiv(to_cents($pricePerUnit) * to_cents($quantity) + 50, 100);
+}
+
+/** Add amounts exactly: money_sum("7.50", "0.15") → "7.65". */
+function money_sum(string|int|float|null ...$amounts): string
+{
+    return cents_to_decimal(array_sum(array_map('to_cents', $amounts)));
+}
+
+// ---------------------------------------------------------------------------
 // CSRF
 // ---------------------------------------------------------------------------
 
@@ -153,6 +220,10 @@ function csrf_check(): void
         http_response_code(419);
         exit('Your session expired. Please go back, reload the page and try again.');
     }
+    // Backstop against scripted flooding: a cap on forms sent per account.
+    if (($u = current_user()) && !rate_allow('post', ['user' => (int) $u['id']])) {
+        rate_limit_exit();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -161,7 +232,8 @@ function csrf_check(): void
 
 function money($amount): string
 {
-    return config('currency') . number_format((float) $amount, 2);
+    $cents = is_string($amount) || is_int($amount) || is_float($amount) || $amount === null ? to_cents($amount) : 0;
+    return ($cents < 0 ? '-' : '') . config('currency') . number_format(intdiv(abs($cents), 100)) . '.' . str_pad((string) (abs($cents) % 100), 2, '0', STR_PAD_LEFT);
 }
 
 function qty($amount): string

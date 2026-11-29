@@ -58,6 +58,7 @@ $config = [
         'webhook_secret'     => getenv('AGRIPLEX_WEBHOOK_SECRET') ?: 'sandbox-secret-change-me', // sandbox only
         'buyer_fee_percent'  => 2.0,   // platform fee charged to the buyer on top of the goods value
         'auto_confirm_hours' => 48,    // buyer's window to confirm or dispute after the seller marks delivered
+        'unpaid_order_hours' => 48,    // buyer's window to pay after an offer is accepted; then the stock is released
         'mobile_methods'     => ['ecocash' => 'EcoCash', 'onemoney' => 'OneMoney'],
     ],
 
@@ -90,17 +91,42 @@ $config = [
         'url'                => getenv('AGRIPLEX_AI_URL') ?: 'http://127.0.0.1:8090',
         'token'              => getenv('AGRIPLEX_AI_TOKEN') ?: 'dev-ai-token-change-me',
         'timeout'            => 45,  // seconds; the Claude backend can take a while on large photos
-        'diagnoses_per_hour' => 20,  // per user, for the free crop doctor
+        // Checks are queued and run by cron/ai_worker.php (see config 'limits'
+        // for how many each user may run). Under PHP-FPM a check also starts
+        // straight after the page is sent.
+        'run_after_response' => true,
     ],
 
-    // SMS / WhatsApp notifications. 'log' writes to storage/logs/messages.log.
-    // Queued messages are sent by cron/send_messages.php.
     // Manual payouts: one admin approves, a different admin sends the money and
     // records the reference. Turn off only if you have a single admin.
     'payouts' => [
         'two_admin_approval' => (getenv('AGRIPLEX_PAYOUT_TWO_ADMINS') ?: '1') === '1',
     ],
 
+    // Rate limits: for each action, [maximum, window in minutes] per user
+    // account, per IP address and across the whole site. Over the limit, the
+    // action is refused (or, for SMS, the alert is shown in the app only).
+    'limits' => [
+        'register' => ['ip' => [5, 60], 'global' => [500, 60]],     // new accounts
+        'offer'    => ['user' => [30, 60]],                         // new offers and counter-offers
+        'listing'  => ['user' => [20, 1440]],                       // new listings
+        'message'  => ['user' => [60, 60]],                         // dispute messages and transport bids
+        'ai'       => ['user' => [20, 60], 'ip' => [40, 60], 'global' => [2000, 1440]], // AI photo checks (Claude credits)
+        'sms'      => ['user' => [20, 1440], 'global' => [5000, 1440]], // SMS/WhatsApp alerts (cost money)
+        'post'     => ['user' => [300, 60]],                        // any form sent by a logged-in user
+    ],
+
+    // Signed-in sessions end after this much inactivity, and in any case after
+    // the maximum age. Admins can move money, so their limits are shorter.
+    'session' => [
+        'idle_minutes'       => 12 * 60,
+        'max_hours'          => 7 * 24,
+        'admin_idle_minutes' => 30,
+        'admin_max_hours'    => 12,
+    ],
+
+    // SMS / WhatsApp notifications. 'log' writes to storage/logs/messages.log.
+    // Queued messages are sent by cron/send_messages.php.
     'messaging' => [
         'enabled' => true,
         'driver'  => getenv('AGRIPLEX_MESSAGING_DRIVER') ?: 'log',
@@ -116,6 +142,8 @@ $config = [
     'storage' => [
         // Private files (dispute evidence). Kept outside public/ and served with access checks.
         'dispute_dir' => __DIR__ . '/../storage/disputes',
+        // Crop doctor photos, kept only until the AI check has run.
+        'doctor_dir'  => __DIR__ . '/../storage/doctor',
     ],
 ];
 

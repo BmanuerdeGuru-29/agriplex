@@ -26,7 +26,7 @@ if (is_post()) {
 
 $messages = dispute_messages((int) $dispute['id']);
 $isAdmin  = $me['role'] === 'admin';
-$goods    = (float) $dispute['total_amount'];
+$goods    = (string) $dispute['total_amount'];
 $agreedGrade = (string) db()->query('SELECT quality_grade FROM orders WHERE id = ' . (int) $dispute['order_id'])->fetchColumn();
 
 $pageTitle = 'Dispute #' . $dispute['id'];
@@ -49,7 +49,7 @@ require __DIR__ . '/../includes/header.php';
 <?php if ($dispute['status'] === 'resolved'): ?>
     <div class="card callout">
         <h2>Decision</h2>
-        <p><strong><?= e(DISPUTE_RESOLUTIONS[$dispute['resolution']]) ?></strong><?php if ($dispute['resolution'] === 'partial'): ?>: <?= e(money($dispute['refund_amount'])) ?> refunded to the buyer, <?= e(money($goods - (float) $dispute['refund_amount'])) ?> released to the seller<?php endif; ?>.</p>
+        <p><strong><?= e(DISPUTE_RESOLUTIONS[$dispute['resolution']]) ?></strong><?php if ($dispute['resolution'] === 'partial'): ?>: <?= e(money($dispute['refund_amount'])) ?> refunded to the buyer, <?= e(money(cents_to_decimal(to_cents($goods) - to_cents($dispute['refund_amount'])))) ?> released to the seller<?php endif; ?>.</p>
         <p><?= nl2br(e($dispute['resolution_note'])) ?></p>
         <p class="muted small">Resolved by <?= e($dispute['resolved_by_name'] ?: 'Agriplex') ?> on <?= e(fmt_datetime($dispute['resolved_at'])) ?></p>
     </div>
@@ -114,7 +114,7 @@ require __DIR__ . '/../includes/header.php';
                         <label class="radio-row"><input type="radio" name="resolution" value="<?= e($v) ?>" required> <?= e($label) ?></label>
                     <?php endforeach; ?>
                     <label>Refund to buyer (partial only)
-                        <input type="number" name="refund_amount" min="0.01" max="<?= e($goods - 0.01) ?>" step="0.01" placeholder="Less than <?= e(money($goods)) ?>">
+                        <input type="number" name="refund_amount" min="0.01" max="<?= e(cents_to_decimal(to_cents($goods) - 1)) ?>" step="0.01" placeholder="Less than <?= e(money($goods)) ?>">
                     </label>
                     <label>Decision note (shown to both parties)
                         <textarea name="note" rows="3" maxlength="1000" required></textarea>

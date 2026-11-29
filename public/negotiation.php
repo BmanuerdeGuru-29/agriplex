@@ -92,7 +92,7 @@ require __DIR__ . '/../includes/header.php';
                         <span><?= e(qty($o['quantity'])) ?> <?= e($neg['unit']) ?></span>
                         <span>@ <?= e(money($o['price_per_unit'])) ?></span>
                         <span><?= e(grade_label($o['quality_grade'])) ?></span>
-                        <strong>= <?= e(money((float) $o['price_per_unit'] * (float) $o['quantity'])) ?></strong>
+                        <strong>= <?= e(money(cents_to_decimal(line_total_cents($o['price_per_unit'], $o['quantity'])))) ?></strong>
                     </div>
                     <?php if ($o['message']): ?><p class="offer-message"><?= nl2br(e($o['message'])) ?></p><?php endif; ?>
                 </li>

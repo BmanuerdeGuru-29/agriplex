@@ -122,6 +122,9 @@ function add_dispute_message(array $dispute, array $user, string $message, ?arra
     if (!can_view_dispute($dispute, $user)) {
         return 'You cannot post on this dispute.';
     }
+    if (!rate_allow('message', rate_subjects($user))) {
+        return 'You have sent a lot of messages in the last hour. Please wait a while.';
+    }
     [$photoError, $photoName] = store_image($photo, (string) config('storage.dispute_dir'));
     if ($photoError) {
         return $photoError;
@@ -167,7 +170,7 @@ function resolve_dispute(array $dispute, array $admin, string $resolution, ?floa
             return 'The order is no longer in dispute.';
         }
 
-        if (($err = settle_escrow_locked($order, $resolution, (float) $refundAmount))
+        if (($err = settle_escrow_locked($order, $resolution, (string) $refundAmount))
             || ($err = settle_transport_locked($order, $resolution === 'refund' ? 'refund' : 'release'))) {
             $pdo->rollBack();
             return $err;
@@ -176,8 +179,8 @@ function resolve_dispute(array $dispute, array $admin, string $resolution, ?floa
         $to = $resolution === 'refund' ? 'refunded' : 'settled';
         $summary = match ($resolution) {
             'release' => 'Dispute resolved: ' . money($order['total_amount']) . ' released to seller.',
-            'refund'  => 'Dispute resolved: full refund of ' . money((float) $order['total_amount'] + (float) $order['platform_fee']) . ' to buyer.',
-            'partial' => 'Dispute resolved: ' . money($refundAmount) . ' refunded to buyer, ' . money((float) $order['total_amount'] - $refundAmount) . ' released to seller.',
+            'refund'  => 'Dispute resolved: full refund of ' . money(money_sum($order['total_amount'], $order['platform_fee'])) . ' to buyer.',
+            'partial' => 'Dispute resolved: ' . money($refundAmount) . ' refunded to buyer, ' . money(cents_to_decimal(to_cents($order['total_amount']) - to_cents($refundAmount))) . ' released to seller.',
         };
 
         $pdo->prepare('UPDATE orders SET status = ? WHERE id = ?')->execute([$to, $order['id']]);
@@ -186,7 +189,7 @@ function resolve_dispute(array $dispute, array $admin, string $resolution, ?floa
              WHERE id = ?"
         )->execute([
             $resolution,
-            $resolution === 'partial' ? $refundAmount : ($resolution === 'refund' ? (float) $order['total_amount'] + (float) $order['platform_fee'] : 0),
+            $resolution === 'partial' ? money_sum($refundAmount) : ($resolution === 'refund' ? money_sum($order['total_amount'], $order['platform_fee']) : '0.00'),
             mb_substr($note, 0, 1000), $admin['id'], $dispute['id'],
         ]);
         log_order_status((int) $order['id'], 'disputed', $to, (int) $admin['id'], $summary . ' ' . $note);

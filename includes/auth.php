@@ -152,6 +152,8 @@ function complete_login(array $user, string $identifier): void
     record_login_attempt($identifier, true);
     session_regenerate_id(true);
     $_SESSION['user_id'] = (int) $user['id'];
+    $_SESSION['role'] = $user['role'];
+    $_SESSION['login_at'] = $_SESSION['last_seen'] = time();
     unset($_SESSION['acting_agent_id'], $_SESSION['agent_session_id']);
     if (empty($_SESSION['lang']) || $user['language'] !== 'en') {
         $_SESSION['lang'] = $user['language'];
@@ -215,6 +217,47 @@ function client_ip(): string
         }
     }
     return mb_substr($remote, 0, 45);
+}
+
+/**
+ * Sign the user out when the session has been idle too long or is older than
+ * the maximum age (config 'session'; shorter for admins). Called on every web
+ * request before anything reads the logged-in user.
+ */
+function enforce_session_limits(): void
+{
+    if (empty($_SESSION['user_id'])) {
+        return;
+    }
+    $now = time();
+    if (!isset($_SESSION['role'])) { // sessions from before these limits existed
+        $r = db()->prepare('SELECT role FROM users WHERE id = ?');
+        $r->execute([$_SESSION['user_id']]);
+        $_SESSION['role'] = (string) $r->fetchColumn();
+        $_SESSION['login_at'] = $_SESSION['last_seen'] = $now;
+    }
+    [$idle, $max] = session_limits($_SESSION['role']);
+    if ($now - (int) ($_SESSION['last_seen'] ?? $now) > $idle || $now - (int) ($_SESSION['login_at'] ?? $now) > $max) {
+        if (!empty($_SESSION['agent_session_id'])) {
+            db()->prepare('UPDATE agent_sessions SET ended_at = NOW() WHERE id = ? AND ended_at IS NULL')->execute([$_SESSION['agent_session_id']]);
+        }
+        $lang = $_SESSION['lang'] ?? null;
+        session_regenerate_id(true);
+        $_SESSION = $lang ? ['lang' => $lang] : [];
+        flash('info', 'You were signed out because you were inactive for a while. Please sign in again.');
+        return;
+    }
+    $_SESSION['last_seen'] = $now;
+}
+
+/** [idle seconds, maximum age in seconds] for a role. */
+function session_limits(string $role): array
+{
+    $admin = $role === 'admin';
+    return [
+        max(60, (int) config($admin ? 'session.admin_idle_minutes' : 'session.idle_minutes', 720) * 60),
+        max(3600, (int) config($admin ? 'session.admin_max_hours' : 'session.max_hours', 168) * 3600),
+    ];
 }
 
 function logout(): void

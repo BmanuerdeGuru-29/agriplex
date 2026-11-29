@@ -108,6 +108,9 @@ function send_phone_code(int $userId, string $purpose, string $target): ?string
     if ((int) $recent->fetchColumn() >= PHONE_CODE_MAX_PER_HOUR) {
         return 'Too many codes sent. Please wait an hour and try again.';
     }
+    if (!rate_allow('sms', ['global' => 'all'])) {
+        return 'We cannot send codes right now. Please try again later.';
+    }
     $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     db()->prepare(
         'INSERT INTO phone_codes (user_id, purpose, target, code_hash, expires_at) VALUES (?, ?, ?, ?, NOW() + INTERVAL ' . PHONE_CODE_MINUTES . ' MINUTE)'
@@ -210,4 +213,74 @@ function recent_admin_actions(int $limit = 100): array
     return db()->query(
         'SELECT a.*, u.name AS admin_name FROM admin_actions a JOIN users u ON u.id = a.admin_id ORDER BY a.id DESC LIMIT ' . max(1, min(500, $limit))
     )->fetchAll();
+}
+
+// ---------------------------------------------------------------------------
+// Rate limits on actions
+// ---------------------------------------------------------------------------
+// Limits per action are set in config('limits'): for each kind of subject
+// ('user', 'ip' or 'global'), [maximum, window in minutes]. They stop one
+// person (or a batch of fake accounts on one connection) from flooding the
+// site, burning AI credits or running up SMS costs.
+
+/** The subjects an action is counted against: this user, this IP address, and everyone. */
+function rate_subjects(?array $user = null): array
+{
+    $s = ['ip' => PHP_SAPI === 'cli' ? 'cli' : client_ip(), 'global' => 'all'];
+    if ($user) {
+        $s['user'] = (int) $user['id'];
+    }
+    return $s;
+}
+
+/** True when any of this action's limits has been reached for these subjects (does not count). */
+function rate_limited(string $action, array $subjects): bool
+{
+    foreach ((array) config('limits.' . $action, []) as $type => $rule) {
+        if (!isset($subjects[$type]) || !is_array($rule) || count($rule) !== 2) {
+            continue;
+        }
+        [$max, $minutes] = array_map('intval', $rule);
+        $s = db()->prepare('SELECT COUNT(*) FROM rate_events WHERE action = ? AND subject = ? AND created_at > NOW() - INTERVAL ? MINUTE');
+        $s->execute([$action, $type . ':' . $subjects[$type], $minutes]);
+        if ((int) $s->fetchColumn() >= $max) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Count one occurrence of an action against each subject that has a limit. */
+function rate_record(string $action, array $subjects): void
+{
+    $ins = db()->prepare('INSERT INTO rate_events (action, subject) VALUES (?, ?)');
+    foreach ((array) config('limits.' . $action, []) as $type => $rule) {
+        if (isset($subjects[$type])) {
+            $ins->execute([$action, $type . ':' . $subjects[$type]]);
+        }
+    }
+}
+
+/** Check and count in one go. Returns true when the action may go ahead. */
+function rate_allow(string $action, array $subjects): bool
+{
+    if (rate_limited($action, $subjects)) {
+        return false;
+    }
+    rate_record($action, $subjects);
+    return true;
+}
+
+/** Remove counters older than the longest window (one week). */
+function prune_rate_events(): int
+{
+    return db()->exec('DELETE FROM rate_events WHERE created_at < NOW() - INTERVAL 7 DAY') ?: 0;
+}
+
+/** Stop the request with "429 Too Many Requests". */
+function rate_limit_exit(string $message = 'You are doing that too often. Please wait a while and try again.'): never
+{
+    http_response_code(429);
+    header('Retry-After: 600');
+    exit($message);
 }

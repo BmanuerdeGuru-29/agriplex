@@ -135,7 +135,7 @@ require __DIR__ . '/../includes/header.php';
                                 <td class="small"><?= e(VEHICLE_TYPES[$b['vehicle_type']] ?? '—') ?><br><?= e(number_format((int) $b['capacity_kg'])) ?> kg<?= $b['refrigerated'] ? ' · refrigerated' : '' ?></td>
                                 <td><?= e(fmt_date($b['pickup_eta'])) ?></td>
                                 <td><?= e(money($b['amount'])) ?></td>
-                                <td><strong><?= e(money((float) $b['amount'] + transport_margin_for((float) $b['amount']))) ?></strong></td>
+                                <td><strong><?= e(money(money_sum($b['amount'], transport_margin_for((string) $b['amount'])))) ?></strong></td>
                                 <td>
                                     <?php if ($isBuyer && $job['status'] === 'open' && $b['status'] === 'active'): ?>
                                         <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="accept_bid"><input type="hidden" name="bid_id" value="<?= e($b['id']) ?>">

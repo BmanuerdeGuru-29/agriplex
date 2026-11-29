@@ -1,7 +1,11 @@
 <?php
 /**
- * Release escrow for delivered orders whose buyer confirmation window has
- * passed without a dispute. Run every 15 minutes or so.
+ * Order deadlines. Run every 15 minutes or so.
+ *
+ * - Release escrow for delivered orders whose buyer confirmation window has
+ *   passed without a dispute (after a reminder).
+ * - Remind buyers to pay, and cancel orders not paid in time (the stock
+ *   returns to the listing).
  *
  *   php cron/auto_confirm.php
  *
@@ -18,3 +22,6 @@ require __DIR__ . '/../includes/bootstrap.php';
 
 $n = auto_confirm_due_orders();
 echo date('Y-m-d H:i:s') . " auto-confirmed $n order(s)\n";
+$r = send_pay_reminders();
+$x = expire_unpaid_orders();
+echo date('Y-m-d H:i:s') . " payment reminders sent: $r, unpaid orders cancelled: $x\n";

@@ -136,6 +136,9 @@ function start_negotiation(array $listing, array $buyer, ?float $price, ?float $
     if ($listing['status'] !== 'active') {
         return ['This listing is not accepting offers.', null];
     }
+    if (!rate_allow('offer', rate_subjects($buyer))) {
+        return ['You have made a lot of offers in the last hour. Please wait a while before making more.', null];
+    }
     if ($err = validate_offer_terms($listing, $price, $quantity, $grade)) {
         return [$err, null];
     }
@@ -192,6 +195,9 @@ function counter_offer(array $neg, array $user, ?float $price, ?float $quantity,
     $listing = find_listing((int) $neg['listing_id']);
     if (!$listing || $listing['status'] !== 'active') {
         return 'This listing is no longer accepting offers.';
+    }
+    if (!rate_allow('offer', rate_subjects($user))) {
+        return 'You have made a lot of offers in the last hour. Please wait a while before making more.';
     }
     if ($err = validate_offer_terms($listing, $price, $quantity, $grade)) {
         return $err;
@@ -263,19 +269,19 @@ function accept_offer(array $neg, array $user): array
             $pdo->rollBack();
             return ['This listing is no longer active.', null];
         }
-        if ((float) $offer['quantity'] > (float) $listing['quantity_available']) {
+        if (to_cents($offer['quantity']) > to_cents($listing['quantity_available'])) {
             $pdo->rollBack();
             return ['Not enough stock left: only ' . qty($listing['quantity_available']) . ' ' . $listing['unit'] . ' available.', null];
         }
 
-        $remaining = round((float) $listing['quantity_available'] - (float) $offer['quantity'], 2);
+        $remaining = cents_to_decimal(to_cents($listing['quantity_available']) - to_cents($offer['quantity'])); // quantities have 2 decimals too
         $pdo->prepare("UPDATE listings SET quantity_available = ?, status = IF(? <= 0, 'sold_out', status) WHERE id = ?")
             ->execute([$remaining, $remaining, $listing['id']]);
 
-        $total = round((float) $offer['price_per_unit'] * (float) $offer['quantity'], 2);
+        $total = cents_to_decimal(line_total_cents($offer['price_per_unit'], $offer['quantity']));
         $pdo->prepare(
-            'INSERT INTO orders (negotiation_id, listing_id, buyer_id, seller_id, quantity, unit, price_per_unit, quality_grade, total_amount, platform_fee)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO orders (negotiation_id, listing_id, buyer_id, seller_id, quantity, unit, price_per_unit, quality_grade, total_amount, platform_fee, pay_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW() + INTERVAL ' . unpaid_order_hours() . ' HOUR)'
         )->execute([
             $n['id'], $listing['id'], $n['buyer_id'], $n['seller_id'],
             $offer['quantity'], $listing['unit'], $offer['price_per_unit'], $offer['quality_grade'], $total, platform_fee_for($total, (int) $n['buyer_id']),
@@ -283,7 +289,7 @@ function accept_offer(array $neg, array $user): array
         $orderId = (int) $pdo->lastInsertId();
 
         $pdo->prepare("UPDATE negotiations SET status = 'accepted' WHERE id = ?")->execute([$n['id']]);
-        log_order_status($orderId, null, 'agreed', (int) $user['id'], 'Offer accepted');
+        log_order_status($orderId, null, 'agreed', (int) $user['id'], 'Offer accepted. The buyer has ' . unpaid_order_hours() . ' hours to pay before the stock is released.');
         notify(negotiation_counterparty($neg, $user), 'offer_accepted', ['listing' => $listing['title'], 'order' => $orderId], '/order.php?id=' . $orderId);
 
         $pdo->commit();
@@ -459,6 +465,89 @@ function mark_order_delivered_locked(array $order, int $userId, string $note = '
     notify((int) $order['buyer_id'], 'order_delivered', ['order' => $order['id'], 'hours' => $hours], '/order.php?id=' . $order['id']);
 }
 
+// ---------------------------------------------------------------------------
+// Unpaid orders
+// ---------------------------------------------------------------------------
+// Accepting an offer reserves the stock. If the buyer does not pay in time the
+// order is cancelled and the stock goes back on sale, so nobody can tie up a
+// farmer's produce by agreeing and never paying.
+
+const PAY_REMINDER_HOURS = 12;
+/** A checkout started this recently is left alone: the buyer may be approving it on their phone. */
+const PAY_CHECKOUT_GRACE_MINUTES = 30;
+
+function unpaid_order_hours(): int
+{
+    return max(1, (int) config('payments.unpaid_order_hours', 48));
+}
+
+/** Remind buyers whose payment deadline is near. Returns the number sent. */
+function send_pay_reminders(): int
+{
+    $rows = db()->query(
+        "SELECT id, buyer_id, pay_by FROM orders WHERE status = 'agreed' AND pay_reminded_at IS NULL
+           AND pay_by IS NOT NULL AND pay_by > NOW() AND pay_by <= NOW() + INTERVAL " . PAY_REMINDER_HOURS . ' HOUR'
+    )->fetchAll();
+    $sent = 0;
+    foreach ($rows as $o) {
+        $u = db()->prepare("UPDATE orders SET pay_reminded_at = NOW() WHERE id = ? AND pay_reminded_at IS NULL AND status = 'agreed'");
+        $u->execute([$o['id']]);
+        if ($u->rowCount()) {
+            $hours = max(1, (int) ceil((strtotime($o['pay_by']) - time()) / 3600));
+            notify((int) $o['buyer_id'], 'pay_reminder', ['order' => $o['id'], 'hours' => $hours], '/order.php?id=' . $o['id']);
+            $sent++;
+        }
+    }
+    return $sent;
+}
+
+/**
+ * Cancel agreed orders whose payment deadline has passed and return their
+ * stock. A checkout still in progress gets a short grace period, and the
+ * gateway is asked first in case the money arrived. Returns the number cancelled.
+ */
+function expire_unpaid_orders(): int
+{
+    $ids = db()->query("SELECT id FROM orders WHERE status = 'agreed' AND pay_by IS NOT NULL AND pay_by <= NOW()")->fetchAll(PDO::FETCH_COLUMN);
+    $done = 0;
+    foreach ($ids as $id) {
+        // Did a payment go through that we have not heard about yet?
+        $p = db()->prepare("SELECT * FROM payments WHERE order_id = ? AND purpose = 'order' AND status = 'created' ORDER BY id DESC LIMIT 1");
+        $p->execute([$id]);
+        if ($pending = $p->fetch()) {
+            refresh_payment_status($pending);
+            if (strtotime($pending['created_at']) > time() - PAY_CHECKOUT_GRACE_MINUTES * 60) {
+                continue;
+            }
+        }
+
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $order = lock_order((int) $id);
+            if ($order['status'] !== 'agreed' || $order['pay_by'] === null || strtotime($order['pay_by']) > time()
+                || settle_transport_locked($order, 'refund') !== null) {
+                $pdo->rollBack();
+                continue;
+            }
+            // An unfinished checkout stays 'created': if the buyer still
+            // completes it, apply_payment_event() refunds the money automatically.
+            restore_listing_quantity($order);
+            $pdo->prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?")->execute([$id]);
+            log_order_status((int) $id, 'agreed', 'cancelled', null, 'Not paid within ' . unpaid_order_hours() . ' hours; stock returned to the listing.');
+            $link = '/order.php?id=' . $id;
+            notify((int) $order['buyer_id'], 'order_expired', ['order' => $id], $link);
+            notify((int) $order['seller_id'], 'order_expired_seller', ['order' => $id], $link);
+            $pdo->commit();
+            $done++;
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+    }
+    return $done;
+}
+
 /** Return an order's quantity to its listing (on cancellation). */
 function restore_listing_quantity(array $order): void
 {
@@ -483,17 +572,25 @@ function log_order_status(int $orderId, ?string $from, string $to, ?int $by, str
 // Photo uploads
 // ---------------------------------------------------------------------------
 
-/** Store an uploaded listing photo in the public uploads folder. */
+// Every photo is decoded and saved again as a new image: this drops all
+// metadata (GPS location, camera details), turns it the right way up, and
+// shrinks it so it loads quickly on budget phones and slow connections.
+const PHOTO_MAX_SIDE   = 1280;     // pixels, longest side
+const PHOTO_THUMB_SIDE = 480;      // listing cards
+const PHOTO_QUALITY    = 78;
+const PHOTO_MAX_PIXELS = 30000000; // refuse larger images (memory)
+
+/** Store an uploaded listing photo (and a small version for cards) in the public uploads folder. */
 function store_listing_photo(?array $file): array
 {
-    return store_image($file, (string) config('uploads.listing_dir'));
+    return store_image($file, (string) config('uploads.listing_dir'), true);
 }
 
 /**
- * Validate an uploaded image and store it in $dir under a random name.
- * Returns [error|null, filename|null]. No file uploaded => [null, null].
+ * Validate an uploaded image and store a cleaned, resized copy in $dir under
+ * a random name. Returns [error|null, filename|null]. No file => [null, null].
  */
-function store_image(?array $file, string $dir): array
+function store_image(?array $file, string $dir, bool $withThumb = false): array
 {
     if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
         return [null, null];
@@ -514,16 +611,92 @@ function store_image(?array $file, string $dir): array
     if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
         return ['Upload folder is not writable.', null];
     }
-    $name = bin2hex(random_bytes(16)) . '.' . $allowed[$mime];
-    if (!move_uploaded_file($file['tmp_name'], $dir . '/' . $name)) {
+    $img = load_upright_image($file['tmp_name'], $mime);
+    if ($img === null) {
+        return ['The photo could not be read. Try a different photo.', null];
+    }
+    $ext = function_exists('imagewebp') ? 'webp' : 'jpg';
+    $name = bin2hex(random_bytes(16)) . '.' . $ext;
+    $ok = save_resized_image($img, $dir . '/' . $name, PHOTO_MAX_SIDE)
+        && (!$withThumb || save_resized_image($img, $dir . '/' . photo_thumb_name($name), PHOTO_THUMB_SIDE));
+    imagedestroy($img);
+    if (!$ok) {
+        @unlink($dir . '/' . $name);
         return ['The photo could not be saved.', null];
     }
     return [null, $name];
+}
+
+/** Decode an image with GD and apply its EXIF orientation. Null if it cannot be read. */
+function load_upright_image(string $path, string $mime): ?GdImage
+{
+    $size = @getimagesize($path);
+    if (!$size || $size[0] < 1 || $size[1] < 1 || $size[0] * $size[1] > PHOTO_MAX_PIXELS) {
+        return null;
+    }
+    $limit = ini_get('memory_limit');
+    if ($limit !== '-1' && (int) $limit < 384) {
+        ini_set('memory_limit', '384M'); // a 30 MP photo needs about 150 MB to decode
+    }
+    $img = match ($mime) {
+        'image/jpeg' => @imagecreatefromjpeg($path),
+        'image/png'  => @imagecreatefrompng($path),
+        'image/webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($path) : false,
+        default      => false,
+    };
+    if (!$img) {
+        return null;
+    }
+    if ($mime === 'image/jpeg' && function_exists('exif_read_data')) {
+        $orientation = (int) (@exif_read_data($path)['Orientation'] ?? 1);
+        if (in_array($orientation, [2, 4, 5, 7], true)) {
+            imageflip($img, IMG_FLIP_HORIZONTAL);
+        }
+        $angle = [3 => 180, 4 => 180, 5 => 270, 6 => 270, 7 => 90, 8 => 90][$orientation] ?? 0;
+        if ($angle) {
+            $rotated = imagerotate($img, $angle, 0);
+            if ($rotated) {
+                imagedestroy($img);
+                $img = $rotated;
+            }
+        }
+    }
+    return $img;
+}
+
+/** Save $img scaled down to fit $maxSide (never enlarged), as WebP or JPEG by file extension. */
+function save_resized_image(GdImage $img, string $path, int $maxSide): bool
+{
+    $w = imagesx($img);
+    $h = imagesy($img);
+    $scale = min(1, $maxSide / max($w, $h));
+    $nw = max(1, (int) round($w * $scale));
+    $nh = max(1, (int) round($h * $scale));
+    $out = imagecreatetruecolor($nw, $nh);
+    $webp = str_ends_with($path, '.webp');
+    if ($webp) {
+        imagealphablending($out, false);
+        imagesavealpha($out, true);
+        imagefill($out, 0, 0, imagecolorallocatealpha($out, 0, 0, 0, 127));
+    } else {
+        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
+    }
+    imagecopyresampled($out, $img, 0, 0, 0, 0, $nw, $nh, $w, $h);
+    $ok = $webp ? imagewebp($out, $path, PHOTO_QUALITY) : imagejpeg($out, $path, PHOTO_QUALITY);
+    imagedestroy($out);
+    return $ok;
+}
+
+/** File name of a listing photo's small version: abc.webp -> abc-t.webp. */
+function photo_thumb_name(string $name): string
+{
+    return preg_replace('/\.(\w+)$/', '-t.$1', $name);
 }
 
 function delete_listing_photo(?string $name): void
 {
     if ($name && preg_match('/^[a-f0-9]{32}\.(jpg|png|webp)$/', $name)) {
         @unlink(config('uploads.listing_dir') . '/' . $name);
+        @unlink(config('uploads.listing_dir') . '/' . photo_thumb_name($name));
     }
 }

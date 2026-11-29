@@ -46,6 +46,10 @@ if (is_post()) {
         $errors['password_confirm'] = 'Passwords do not match.';
     }
 
+    if (!$errors && rate_limited('register', rate_subjects())) {
+        $errors['role'] = 'Too many accounts have been created from this connection recently. Please try again later.';
+    }
+
     if (!$errors) {
         $exists = db()->prepare('SELECT 1 FROM users WHERE email = ?');
         $exists->execute([$form['email']]);
@@ -66,6 +70,7 @@ if (is_post()) {
             current_language(),
         ]);
         $newId = (int) db()->lastInsertId();
+        rate_record('register', rate_subjects());
         $mobile = normalise_zw_mobile($form['phone']);
         $codeSent = $mobile !== null && send_phone_code($newId, 'phone', $mobile) === null;
         attempt_login($form['email'], $password);

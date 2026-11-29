@@ -1,7 +1,8 @@
 <?php
 /**
  * Crop doctor: free crop disease screening from a leaf photo.
- * The photo is analysed and then discarded; only the result is kept.
+ * The photo is queued for the AI worker, deleted once checked, and only the
+ * result is kept. The page refreshes itself until the result is ready.
  */
 require __DIR__ . '/../includes/bootstrap.php';
 
@@ -9,6 +10,7 @@ $me = require_login();
 $crops = db()->query("SELECT name FROM crops WHERE name <> 'Other' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN);
 $error = null;
 $result = null;
+$checking = false;
 $crop = query('crop');
 
 if (is_post()) {
@@ -16,25 +18,43 @@ if (is_post()) {
     $crop = input('crop');
     $file = $_FILES['photo'] ?? null;
 
-    $recent = db()->prepare("SELECT COUNT(*) FROM ai_assessments WHERE user_id = ? AND kind = 'diagnosis' AND created_at > NOW() - INTERVAL 1 HOUR");
-    $recent->execute([$me['id']]);
-
-    if ((int) $recent->fetchColumn() >= (int) config('ai.diagnoses_per_hour', 20)) {
+    if (!config('ai.enabled')) {
+        $error = 'The AI service is not available right now.';
+    } elseif (rate_limited('ai', rate_subjects($me))) {
         $error = 'You have run a lot of checks in the last hour. Please try again a little later.';
     } elseif ($crop !== '' && !in_array($crop, $crops, true)) {
         $error = 'Choose a crop from the list, or leave it blank.';
     } elseif (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
         $error = 'Choose a photo of the affected leaf or plant.';
-    } elseif ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']) || $file['size'] > config('uploads.max_bytes')) {
-        $error = 'The photo could not be uploaded. Use a JPEG, PNG or WebP under 5 MB.';
     } else {
-        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
-        if (!isset(config('uploads.allowed_mime')[$mime])) {
-            $error = 'The photo must be a JPEG, PNG or WebP image.';
-        } else {
-            [$r, $error] = ai_analyse('diagnose', $file['tmp_name'], $crop);
-            if ($r !== null) {
-                $result = ai_store('diagnosis', $r, $crop, (int) $me['id']);
+        [$error, $photo] = store_image($file, (string) config('storage.doctor_dir'));
+        if ($photo !== null) {
+            $jobId = ai_queue('diagnose', 'diagnosis', 'doctor', $photo, $crop, (int) $me['id']);
+            if ($jobId === null) {
+                @unlink(config('storage.doctor_dir') . '/' . $photo);
+                $error = 'You have run a lot of checks in the last hour. Please try again a little later.';
+            } else {
+                redirect('/crop_doctor.php', ['job' => $jobId]);
+            }
+        }
+    }
+}
+
+// Showing one check: still waiting, failed, or done.
+if (!is_post() && query_int('job') > 0) {
+    $job = ai_job(query_int('job'));
+    if ($job && (int) $job['user_id'] === (int) $me['id'] && $job['kind'] === 'diagnose') {
+        $crop = (string) $job['crop'];
+        if (in_array($job['status'], ['queued', 'running'], true)) {
+            $checking = true;
+            header('Refresh: 4'); // reload until the worker has finished
+        } elseif ($job['status'] === 'failed') {
+            $error = $job['error'] ?: 'The AI check failed.';
+        } elseif ($job['assessment_id']) {
+            $a = db()->prepare('SELECT * FROM ai_assessments WHERE id = ?');
+            $a->execute([$job['assessment_id']]);
+            if ($result = $a->fetch() ?: null) {
+                $result['result'] = json_decode($result['result_json'], true) ?: [];
             }
         }
     }
@@ -57,10 +77,17 @@ require __DIR__ . '/../includes/header.php';
 <div class="layout-sidebar reverse">
     <section>
         <?php if ($error): ?><div class="flash flash-error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($checking): ?>
+            <div class="card checking" role="status">
+                <h2>⏳ <?= e(t('doctor.checking')) ?></h2>
+                <p><?= e(t('doctor.checking_lead')) ?></p>
+                <p><a class="btn btn-outline" href="<?= e(url('/crop_doctor.php', ['job' => query_int('job')])) ?>"><?= e(t('doctor.refresh')) ?></a></p>
+            </div>
+        <?php endif; ?>
 
         <?php if ($result): $r = $result['result']; ?>
             <div class="card">
-                <h2><?= $r['healthy'] === true ? '✅ ' . e(t('doctor.healthy')) : ($r['healthy'] === false ? '⚠️ ' . e(t('doctor.problems')) : e(t('doctor.unclear'))) ?></h2>
+                <h2><?= ($r['healthy'] ?? null) === true ? '✅ ' . e(t('doctor.healthy')) : (($r['healthy'] ?? null) === false ? '⚠️ ' . e(t('doctor.problems')) : e(t('doctor.unclear'))) ?></h2>
                 <p><?= e($result['summary']) ?></p>
                 <?php if (!empty($r['note'])): ?><p class="muted small"><?= e($r['note']) ?></p><?php endif; ?>
                 <?php if (!empty($r['conditions'])): ?>
@@ -77,7 +104,7 @@ require __DIR__ . '/../includes/header.php';
                         <?php foreach ($r['actions'] as $a): ?><li><?= e($a) ?></li><?php endforeach; ?>
                     </ol>
                 <?php endif; ?>
-                <?php if ($r['healthy'] === false): ?>
+                <?php if (($r['healthy'] ?? null) === false): ?>
                     <?= supplier_box_html($me, 'crop_doctor', 'Where to get treatments and advice') ?>
                 <?php endif; ?>
                 <p class="muted small">

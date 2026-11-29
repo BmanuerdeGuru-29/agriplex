@@ -75,14 +75,14 @@ function start_subscription_payment(array $user, string $planCode, string $metho
         ->execute([$user['id'], $plan['code'], $plan['price_monthly']]);
     $subId = (int) db()->lastInsertId();
     // The whole amount is Agriplex revenue, so it is recorded as the fee.
-    return begin_payment(['id' => null], $user, 'subscription', null, (float) $plan['price_monthly'], (float) $plan['price_monthly'], $method, $phone, $subId);
+    return begin_payment(['id' => null], $user, 'subscription', null, (string) $plan['price_monthly'], (string) $plan['price_monthly'], $method, $phone, $subId);
 }
 
 /**
  * A subscription payment was captured (called from apply_payment_event with
  * the payment row locked). Activates or extends the plan.
  */
-function apply_subscription_payment_locked(array $payment, float $amount): string
+function apply_subscription_payment_locked(array $payment, string $amount): string
 {
     $s = db()->prepare('SELECT * FROM subscriptions WHERE id = ? FOR UPDATE');
     $s->execute([$payment['subscription_id']]);
@@ -91,7 +91,7 @@ function apply_subscription_payment_locked(array $payment, float $amount): strin
         db()->prepare("UPDATE payments SET status = 'failed', closed_at = NOW() WHERE id = ?")->execute([$payment['id']]);
         return 'subscription not pending; payment needs a manual refund';
     }
-    if (!amounts_equal($amount, (float) $payment['amount'])) {
+    if (!amounts_equal($amount, (string) $payment['amount'])) {
         db()->prepare("UPDATE payments SET status = 'failed', closed_at = NOW() WHERE id = ?")->execute([$payment['id']]);
         return 'amount mismatch on subscription; payment needs a manual refund';
     }

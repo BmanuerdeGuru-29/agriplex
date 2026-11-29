@@ -28,7 +28,11 @@ function notify(int $userId, string $event, array $vars = [], ?string $link = nu
     $notificationId = (int) db()->lastInsertId();
 
     $to = e164_zw((string) $user['phone']);
-    if ($to === null || !config('messaging.enabled')) {
+    if ($to === null || !config('messaging.enabled') || (!(int) $user['notify_sms'] && !(int) $user['notify_whatsapp'])) {
+        return;
+    }
+    // SMS costs money: past the daily cap the alert is in the app only.
+    if (!rate_allow('sms', ['user' => $userId, 'global' => 'all'])) {
         return;
     }
     $body = mb_substr($message . ($link ? ' ' . absolute_url($link) : '') . ' - Agriplex', 0, 500);

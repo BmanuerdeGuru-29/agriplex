@@ -91,6 +91,10 @@ if (is_post()) {
         $status = 'sold_out';
     }
 
+    if (!$errors && !$listing && rate_limited('listing', rate_subjects($me))) {
+        $errors[] = 'You have added a lot of listings today. Please try again tomorrow, or edit an existing listing.';
+    }
+
     [$photoError, $photo] = $errors ? [null, null] : store_listing_photo($_FILES['photo'] ?? null);
     if ($photoError) {
         $errors[] = $photoError;
@@ -127,6 +131,7 @@ if (is_post()) {
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute($values);
             $newId = (int) db()->lastInsertId();
+            rate_record('listing', rate_subjects($me));
             if ($photo) {
                 ai_grade_listing_photo($newId, $photo, (int) $form['crop_id'], (int) $me['id']);
             }

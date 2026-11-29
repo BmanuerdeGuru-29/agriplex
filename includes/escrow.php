@@ -51,14 +51,15 @@ function payment_methods(): array
 }
 
 /** Buyer-side platform fee; subscribed buyers may have a lower rate (see plans). */
-function platform_fee_for(float $goodsTotal, ?int $buyerId = null): float
+function platform_fee_for(string|int|float $goodsTotal, ?int $buyerId = null): string
 {
-    return round($goodsTotal * buyer_fee_percent_for($buyerId) / 100, 2);
+    return cents_to_decimal(cents_percent(to_cents($goodsTotal), buyer_fee_percent_for($buyerId)));
 }
 
-function amounts_equal(float $a, float $b): bool
+/** Same amount to the cent. */
+function amounts_equal(string|int|float $a, string|int|float $b): bool
 {
-    return abs($a - $b) < 0.005;
+    return to_cents($a) === to_cents($b);
 }
 
 function find_payment_for_order(int $orderId): ?array
@@ -120,7 +121,7 @@ function start_escrow_payment(array $order, array $buyer, string $deliveryAddres
         ->execute([mb_substr($deliveryAddress, 0, 500), $order['id']]);
 
     return begin_payment($order, $buyer, 'order', null,
-        round((float) $order['total_amount'] + (float) $order['platform_fee'], 2), (float) $order['platform_fee'], $method, $phone);
+        money_sum($order['total_amount'], $order['platform_fee']), (string) $order['platform_fee'], $method, $phone);
 }
 
 /**
@@ -128,7 +129,7 @@ function start_escrow_payment(array $order, array $buyer, string $deliveryAddres
  * payments ('order') and delivery payments ('transport', with $jobId).
  * Returns [error|null, redirectUrl|null].
  */
-function begin_payment(array $order, array $buyer, string $purpose, ?int $jobId, float $amount, float $fee, string $method, string $phone, ?int $subscriptionId = null): array
+function begin_payment(array $order, array $buyer, string $purpose, ?int $jobId, string|float $amount, string|float $fee, string $method, string $phone, ?int $subscriptionId = null): array
 {
     if (!array_key_exists($method, payment_methods())) {
         return ['Choose a payment method.', null];
@@ -172,14 +173,14 @@ function begin_payment(array $order, array $buyer, string $purpose, ?int $jobId,
             'subscription' => 'AGS' . $subscriptionId,
             default        => 'AGX' . $order['id'],
         } . '-' . strtoupper(bin2hex(random_bytes(3))),
-        'amount'       => round($amount, 2),
+        'amount'       => money_sum($amount),
         'method'       => $method,
         'phone'        => $phoneNorm,
     ];
     db()->prepare(
         'INSERT INTO payments (order_id, purpose, delivery_job_id, subscription_id, payer_id, provider, provider_ref, method, phone, amount, fee_amount, currency)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([$order['id'] ?? null, $purpose, $jobId, $subscriptionId, $buyer['id'], $gw->name(), $payment['provider_ref'], $method, $phoneNorm, $payment['amount'], round($fee, 2), config('payments.currency_code')]);
+    )->execute([$order['id'] ?? null, $purpose, $jobId, $subscriptionId, $buyer['id'], $gw->name(), $payment['provider_ref'], $method, $phoneNorm, $payment['amount'], money_sum($fee), config('payments.currency_code')]);
     $paymentId = (int) db()->lastInsertId();
 
     $result = $gw->initiate($payment, $order, $buyer);
@@ -259,11 +260,11 @@ function apply_payment_event(array $event): string
             if (!in_array($payment['status'], ['created', 'failed'], true)) {
                 $note = 'payment already ' . $payment['status'];
             } elseif ($payment['purpose'] === 'subscription') {
-                $note = apply_subscription_payment_locked($payment, (float) $event['amount']);
-            } elseif (!amounts_equal((float) $event['amount'], (float) $payment['amount'])) {
+                $note = apply_subscription_payment_locked($payment, (string) $event['amount']);
+            } elseif (!amounts_equal((string) $event['amount'], (string) $payment['amount'])) {
                 $order = lock_order((int) $payment['order_id']);
                 $payment['status'] = 'held';
-                refund_payment_locked($payment, $order, (float) $event['amount'], 'Captured amount did not match the order');
+                refund_payment_locked($payment, $order, (string) $event['amount'], 'Captured amount did not match the order');
                 $note = 'amount mismatch (expected ' . $payment['amount'] . ', got ' . $event['amount'] . '); refund queued';
             } elseif ($payment['purpose'] === 'transport') {
                 $order = lock_order((int) $payment['order_id']);
@@ -284,7 +285,7 @@ function apply_payment_event(array $event): string
                     // Order cancelled or already paid while the buyer was paying: return the money.
                     $pdo->prepare('UPDATE payments SET held_at = NOW() WHERE id = ?')->execute([$payment['id']]);
                     $payment['status'] = 'held';
-                    refund_payment_locked($payment, $order, (float) $payment['amount'], 'Order was no longer payable (' . $order['status'] . ')');
+                    refund_payment_locked($payment, $order, (string) $payment['amount'], 'Order was no longer payable (' . $order['status'] . ')');
                     $note = 'order no longer payable (' . $order['status'] . '); refund queued';
                 }
             }
@@ -328,7 +329,7 @@ function method_label(string $method): string
  *        'partial' (buyer gets $refundAmount of the goods value, seller the rest).
  * Returns an error message or null.
  */
-function settle_escrow_locked(array $order, string $mode, float $refundAmount = 0.0): ?string
+function settle_escrow_locked(array $order, string $mode, string|float $refundAmount = '0'): ?string
 {
     $p = db()->prepare("SELECT * FROM payments WHERE order_id = ? AND purpose = 'order' AND status = 'held' FOR UPDATE");
     $p->execute([$order['id']]);
@@ -336,41 +337,41 @@ function settle_escrow_locked(array $order, string $mode, float $refundAmount = 
     if (!$payment) {
         return 'No held payment was found for this order.';
     }
-    $goods = (float) $order['total_amount'];
+    $goods = to_cents($order['total_amount']);
 
     if ($mode === 'refund') {
-        return refund_payment_locked($payment, $order, (float) $payment['amount'], 'Full refund');
+        return refund_payment_locked($payment, $order, (string) $payment['amount'], 'Full refund');
     }
 
+    $refund = $mode === 'partial' ? to_cents($refundAmount) : 0;
     if ($mode === 'partial') {
-        $refundAmount = round($refundAmount, 2);
-        if ($refundAmount <= 0 || $refundAmount >= $goods) {
-            return 'A partial refund must be more than zero and less than the goods value of ' . money($goods) . '.';
+        if ($refund <= 0 || $refund >= $goods) {
+            return 'A partial refund must be more than zero and less than the goods value of ' . money($order['total_amount']) . '.';
         }
-        if ($err = create_payout($payment, $order, 'buyer_refund', $refundAmount, 'Partial refund after dispute')) {
+        if ($err = create_payout($payment, $order, 'buyer_refund', cents_to_decimal($refund), 'Partial refund after dispute')) {
             return $err;
         }
     }
 
-    $release = round($goods - ($mode === 'partial' ? $refundAmount : 0), 2);
+    $release = cents_to_decimal($goods - $refund);
     if ($err = create_payout($payment, $order, 'seller_payout', $release, 'Payment for order #' . $order['id'])) {
         return $err;
     }
 
     db()->prepare(
         'UPDATE payments SET status = ?, released_amount = ?, refunded_amount = ?, closed_at = NOW() WHERE id = ?'
-    )->execute([$mode === 'partial' ? 'split' : 'released', $release, $mode === 'partial' ? $refundAmount : 0, $payment['id']]);
+    )->execute([$mode === 'partial' ? 'split' : 'released', $release, cents_to_decimal($refund), $payment['id']]);
     return null;
 }
 
 /** Refund a held payment (full or a set amount) and close it. Caller holds the lock. */
-function refund_payment_locked(array $payment, array $order, float $amount, string $note): ?string
+function refund_payment_locked(array $payment, array $order, string|float $amount, string $note): ?string
 {
     if ($err = create_payout($payment, $order, 'buyer_refund', $amount, $note)) {
         return $err;
     }
     db()->prepare("UPDATE payments SET status = 'refunded', refunded_amount = ?, closed_at = NOW() WHERE id = ?")
-        ->execute([round($amount, 2), $payment['id']]);
+        ->execute([money_sum($amount), $payment['id']]);
     return null;
 }
 
@@ -378,8 +379,9 @@ function refund_payment_locked(array $payment, array $order, float $amount, stri
  * Record money owed to a seller or buyer and hand it to the gateway. Paynow
  * leaves it pending for an admin; the sandbox completes it at once.
  */
-function create_payout(array $payment, array $order, string $type, float $amount, string $note): ?string
+function create_payout(array $payment, array $order, string $type, string|float $amount, string $note): ?string
 {
+    $amount = money_sum($amount);
     $recipientId = (int) match ($type) {
         'seller_payout'      => $order['seller_id'],
         'transporter_payout' => $order['transporter_id'],
@@ -408,7 +410,7 @@ function create_payout(array $payment, array $order, string $type, float $amount
     db()->prepare(
         'INSERT INTO payouts (payment_id, order_id, recipient_id, type, amount, currency, method, destination, note, hold_reason)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([$payment['id'], $order['id'], $recipientId, $type, round($amount, 2), $payment['currency'], $method, mb_substr($destination, 0, 255), mb_substr($note, 0, 500), $hold]);
+    )->execute([$payment['id'], $order['id'], $recipientId, $type, $amount, $payment['currency'], $method, mb_substr($destination, 0, 255), mb_substr($note, 0, 500), $hold]);
     $payoutId = (int) db()->lastInsertId();
     if ($hold !== null) {
         return null; // stays pending in Admin → Payouts

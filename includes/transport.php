@@ -148,9 +148,9 @@ function can_view_job(array $job, array $user): bool
         || ($user['role'] === 'transporter' && $job['status'] === 'open');
 }
 
-function transport_margin_for(float $fee): float
+function transport_margin_for(string|float $fee): string
 {
-    return round($fee * (float) config('transport.margin_percent') / 100, 2);
+    return cents_to_decimal(cents_percent(to_cents($fee), (float) config('transport.margin_percent')));
 }
 
 function estimated_weight_kg(array $order): int
@@ -234,6 +234,9 @@ function place_bid(array $job, array $transporter, ?float $amount, string $eta, 
     if ($amount === null || $amount < 1) {
         return 'Enter your price for the trip.';
     }
+    if (!rate_allow('message', rate_subjects($transporter))) {
+        return 'You have sent a lot of bids in the last hour. Please wait a while.';
+    }
     $d = DateTime::createFromFormat('Y-m-d', $eta);
     if (!$d || $d->format('Y-m-d') < date('Y-m-d')) {
         return 'Choose the date you can collect, from today onwards.';
@@ -242,7 +245,7 @@ function place_bid(array $job, array $transporter, ?float $amount, string $eta, 
         "INSERT INTO delivery_bids (job_id, transporter_id, amount, pickup_eta, message) VALUES (?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE amount = VALUES(amount), pickup_eta = VALUES(pickup_eta), message = VALUES(message), status = 'active'"
     )->execute([$job['id'], $transporter['id'], round($amount, 2), $d->format('Y-m-d'), $message !== '' ? mb_substr($message, 0, 1000) : null]);
-    notify((int) $job['buyer_id'], 'new_bid', ['amount' => money((float) $amount + transport_margin_for((float) $amount)), 'job' => $job['id']], '/job.php?id=' . $job['id']);
+    notify((int) $job['buyer_id'], 'new_bid', ['amount' => money(money_sum($amount, transport_margin_for($amount))), 'job' => $job['id']], '/job.php?id=' . $job['id']);
     return null;
 }
 
@@ -267,7 +270,7 @@ function accept_bid(array $job, array $buyer, int $bidId): ?string
     }
     $u = db()->prepare("UPDATE delivery_jobs SET status = 'awaiting_payment', accepted_bid_id = ?, transporter_id = ?, transport_fee = ?, platform_margin = ?
                         WHERE id = ? AND status = 'open'");
-    $u->execute([$bid['id'], $bid['transporter_id'], $bid['amount'], transport_margin_for((float) $bid['amount']), $job['id']]);
+    $u->execute([$bid['id'], $bid['transporter_id'], $bid['amount'], transport_margin_for((string) $bid['amount']), $job['id']]);
     if (!$u->rowCount()) {
         return 'The job changed while you were viewing it.';
     }
@@ -296,8 +299,8 @@ function start_transport_payment(array $job, array $buyer, string $method, strin
         return ['This delivery cannot be paid right now.', null];
     }
     $order = find_order((int) $job['order_id']);
-    $total = round((float) $job['transport_fee'] + (float) $job['platform_margin'], 2);
-    return begin_payment($order, $buyer, 'transport', (int) $job['id'], $total, (float) $job['platform_margin'], $method, $phone);
+    $total = money_sum($job['transport_fee'], $job['platform_margin']);
+    return begin_payment($order, $buyer, 'transport', (int) $job['id'], $total, (string) $job['platform_margin'], $method, $phone);
 }
 
 /**
@@ -309,9 +312,9 @@ function apply_transport_payment_locked(array $payment, array $order): string
     $j = db()->prepare('SELECT * FROM delivery_jobs WHERE id = ? FOR UPDATE');
     $j->execute([$payment['delivery_job_id']]);
     $job = $j->fetch();
-    $expected = $job ? round((float) $job['transport_fee'] + (float) $job['platform_margin'], 2) : 0;
+    $expected = $job ? money_sum($job['transport_fee'], $job['platform_margin']) : '0';
 
-    if ($job && $job['status'] === 'awaiting_payment' && amounts_equal($expected, (float) $payment['amount'])) {
+    if ($job && $job['status'] === 'awaiting_payment' && amounts_equal($expected, (string) $payment['amount'])) {
         db()->prepare("UPDATE payments SET status = 'held', held_at = NOW() WHERE id = ?")->execute([$payment['id']]);
         db()->prepare("UPDATE delivery_jobs SET status = 'assigned' WHERE id = ?")->execute([$job['id']]);
         db()->prepare("UPDATE delivery_bids SET status = 'rejected' WHERE job_id = ? AND status = 'active'")->execute([$job['id']]);
@@ -321,7 +324,7 @@ function apply_transport_payment_locked(array $payment, array $order): string
     }
     db()->prepare('UPDATE payments SET held_at = NOW() WHERE id = ?')->execute([$payment['id']]);
     $payment['status'] = 'held';
-    refund_payment_locked($payment, $order, (float) $payment['amount'], 'Delivery job was no longer awaiting payment');
+    refund_payment_locked($payment, $order, (string) $payment['amount'], 'Delivery job was no longer awaiting payment');
     return 'job no longer awaiting payment; refund queued';
 }
 
@@ -379,7 +382,7 @@ function transporter_update(array $job, array $transporter, string $action, stri
         $pdo->commit();
         if ($action === 'deliver' && $photoName) {
             // Grade the produce in the proof-of-delivery photo against the agreed grade.
-            ai_check_and_store('grade', 'delivery', config('transport.photo_dir') . '/' . $photoName,
+            ai_queue('grade', 'delivery', 'delivery', $photoName,
                 order_crop_name((int) $job['order_id']), (int) $transporter['id'],
                 ['order_id' => (int) $job['order_id'], 'delivery_event_id' => $deliveryEventId]);
         }
@@ -437,7 +440,7 @@ function refund_transport_payment_locked(int $jobId, array $order, string $note)
     $p = db()->prepare("SELECT * FROM payments WHERE delivery_job_id = ? AND purpose = 'transport' AND status = 'held' FOR UPDATE");
     $p->execute([$jobId]);
     $payment = $p->fetch();
-    return $payment ? refund_payment_locked($payment, $order, (float) $payment['amount'], $note) : null;
+    return $payment ? refund_payment_locked($payment, $order, (string) $payment['amount'], $note) : null;
 }
 
 /**
@@ -460,7 +463,7 @@ function settle_transport_locked(array $order, string $mode): ?string
         $p->execute([$job['id']]);
         $payment = $p->fetch();
         if ($payment) {
-            $fee = (float) $job['transport_fee'];
+            $fee = money_sum($job['transport_fee']);
             if ($err = create_payout($payment, $order + ['transporter_id' => $job['transporter_id']], 'transporter_payout', $fee, 'Delivery job #' . $job['id'])) {
                 return $err;
             }

@@ -66,12 +66,12 @@ $transporterHandles = $activeJob && in_array($activeJob['status'], ['awaiting_pa
 $disputes = disputes_for_order((int) $order['id']);
 $ratings  = ratings_for_order((int) $order['id']);
 $canRate  = can_rate($order, $me);
-$buyerPays = (float) $order['total_amount'] + (float) $order['platform_fee'];
+$buyerPays = money_sum($order['total_amount'], $order['platform_fee']);
 
 $steps   = ['agreed' => 'Agreed', 'paid' => 'Paid', 'in_transit' => 'In transit', 'delivered' => 'Delivered', 'settled' => 'Settled'];
 $reached = array_flip(array_column($history, 'to_status'));
 $waiting = [
-    'agreed'     => 'Waiting for the buyer to pay.',
+    'agreed'     => 'Waiting for the buyer to pay' . ($order['pay_by'] ? ' by ' . fmt_datetime($order['pay_by']) . '. If it is not paid by then, the order is cancelled and the stock goes back on sale.' : '.'),
     'paid'       => 'Payment received and held by Agriplex. Waiting for the seller to dispatch.',
     'in_transit' => 'On the way. The buyer confirms delivery to release payment.',
     'delivered'  => 'Delivered. Waiting for the buyer to confirm or raise a dispute.',
@@ -254,6 +254,9 @@ require __DIR__ . '/../includes/header.php';
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="pay">
                     <p class="small">Pay <strong><?= e(money($buyerPays)) ?></strong>. Agriplex holds it and pays the seller only after you confirm delivery.</p>
+                    <?php if ($order['pay_by']): ?>
+                        <p class="small"><strong>Pay by <?= e(fmt_datetime($order['pay_by'])) ?>.</strong> After that the order is cancelled and the stock goes back on sale.</p>
+                    <?php endif; ?>
                     <label>Delivery address
                         <textarea name="delivery_address" rows="3" maxlength="500" required><?= e($order['delivery_address']) ?></textarea>
                     </label>

@@ -70,6 +70,28 @@ check() {
 # "1" if the text contains the pattern at least once, else "0".
 has() { grep -q -- "$2" <<< "$1" && echo 1 || echo 0; }
 
+# Run queued AI photo checks now (the app queues them for cron/ai_worker.php).
+ai_work() { "$PHP" "$APP/cron/ai_worker.php" --once >/dev/null; }
+# Same, letting jobs that failed because the AI service was down use up their retries.
+ai_work_retries() {
+    local i
+    for i in 1 2 3; do
+        SQL "UPDATE ai_jobs SET started_at = started_at - INTERVAL 5 MINUTE WHERE status = 'queued' AND started_at IS NOT NULL"
+        ai_work
+    done
+}
+# Crop doctor check (jar, crop, photo file): uploads, runs the AI worker and
+# prints the result page (or the form page with its error).
+doctor() {
+    local t out loc
+    t=$(tok "$1" /crop_doctor.php)
+    out=$(curl -s -b "$D/$1" -c "$D/$1" -w '~~%{redirect_url}' -F "_csrf=$t" -F "crop=$2" -F "photo=@$3" "$B/crop_doctor.php")
+    loc="${out##*~~}"
+    if [ -z "$loc" ]; then printf '%s' "${out%~~*}"; return; fi
+    ai_work
+    curl -s -b "$D/$1" -c "$D/$1" "$loc"
+}
+
 # Write a temporary config.local.php for one part of a test (the runner backs up any real one).
 local_config() { printf '%s' "$1" > "$APP/config/config.local.php"; }
 clear_local_config() { rm -f "$APP/config/config.local.php"; }
