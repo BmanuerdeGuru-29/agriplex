@@ -12,3 +12,5 @@ storage/doctor/*
 __pycache__/
 *.pyc
 storage/logs/
+tests/.data/
+public/uploads/test/

@@ -17,7 +17,7 @@ if (is_post()) {
         redirect('/login_2fa.php', array_filter(['next' => $next]));
     }
     if ($error === null) {
-        flash('success', 'Welcome back!');
+        flash('success', t('login.welcome_back'));
         if ($next !== '') {
             header('Location: ' . $next); // already a full local path, including base_url
             exit;
@@ -26,23 +26,24 @@ if (is_post()) {
     }
 }
 
-$pageTitle = 'Log in';
+$pageTitle = t('login.title');
 require __DIR__ . '/../includes/header.php';
 ?>
 <section class="card narrow">
-    <h1>Log in</h1>
+    <h1><?= e(t('login.title')) ?></h1>
     <?php if ($error): ?><div class="flash flash-error"><?= e($error) ?></div><?php endif; ?>
     <form method="post">
         <?= csrf_field() ?>
         <input type="hidden" name="next" value="<?= e($next) ?>">
-        <label>Email or mobile number
+        <label><?= e(t('login.identifier')) ?>
             <input type="text" name="email" value="<?= e($email) ?>" required autofocus autocomplete="username" placeholder="you@example.com or 0771234567">
         </label>
-        <label>Password
+        <label><?= e(t('login.password')) ?>
             <input type="password" name="password" required autocomplete="current-password">
         </label>
-        <button class="btn btn-block" type="submit">Log in</button>
-        <p class="muted center">New to Agriplex? <a href="<?= e(url('/register.php')) ?>">Create an account</a></p>
+        <button class="btn btn-block" type="submit"><?= e(t('login.submit')) ?></button>
+        <p class="center"><a href="<?= e(url('/reset.php')) ?>"><?= e(t('reset.link')) ?></a></p>
+        <p class="muted center"><?= e(t('login.new')) ?> <a href="<?= e(url('/register.php')) ?>"><?= e(t('login.create')) ?></a></p>
     </form>
 </section>
 <?php require __DIR__ . '/../includes/footer.php'; ?>

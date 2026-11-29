@@ -8,7 +8,9 @@
  * cron/send_messages.php, so a slow SMS provider never slows down a page.
  *
  * Drivers (messaging.driver):
- *   'log'    - write messages to storage/logs/messages.log (default, for development)
+ *   'log'    - write messages to storage/logs/messages-YYYY-MM-DD.log (default, for
+ *              development; refused in production). Numbers are masked and
+ *              files are deleted after messaging.log_keep_days.
  *   'twilio' - Twilio Programmable Messaging (SMS, and WhatsApp via "whatsapp:" numbers)
  */
 
@@ -44,6 +46,48 @@ function notify(int $userId, string $event, array $vars = [], ?string $link = nu
     }
 }
 
+/** Today's message log file (one file per day). */
+function message_log_path(?string $date = null): string
+{
+    return config('messaging.log_dir') . '/messages-' . ($date ?? date('Y-m-d')) . '.log';
+}
+
+/** +263771234567 -> +26377***4567, for logs and screens that do not need the full number. */
+function mask_phone(string $number): string
+{
+    return preg_match('/^(\+?\d{5})(\d+)(\d{4})$/', $number, $m) ? $m[1] . str_repeat('*', strlen($m[2])) . $m[3] : '***';
+}
+
+/** Hide one-time codes in a message ("Agriplex code: 123456" -> "Agriplex code: ******"). */
+function redact_codes(string $body): string
+{
+    return (string) preg_replace('/(code:?\s*)\d{6}\b/i', '$1******', $body);
+}
+
+/**
+ * Remove personal data that is no longer needed: message logs older than
+ * messaging.log_keep_days, the text and full numbers of sent messages after
+ * messaging.keep_message_days, and used or expired SMS codes.
+ * Returns a short summary.
+ */
+function prune_message_data(): string
+{
+    $keepLogs = max(1, (int) config('messaging.log_keep_days', 14));
+    $files = 0;
+    foreach (glob(config('messaging.log_dir') . '/messages*.log') ?: [] as $f) {
+        if (filemtime($f) < time() - $keepLogs * 86400 && @unlink($f)) {
+            $files++;
+        }
+    }
+    $keepRows = max(1, (int) config('messaging.keep_message_days', 30));
+    $rows = db()->exec(
+        "UPDATE outbound_messages SET body = '[removed]', to_number = CONCAT(LEFT(to_number, 6), '***', RIGHT(to_number, 4))
+         WHERE status <> 'queued' AND body <> '[removed]' AND created_at < NOW() - INTERVAL $keepRows DAY"
+    ) ?: 0;
+    $codes = db()->exec('DELETE FROM phone_codes WHERE expires_at < NOW() - INTERVAL 1 DAY') ?: 0;
+    return "$files old log file(s), $rows old message(s) cleared, $codes old code(s) deleted";
+}
+
 /** Zimbabwean mobile number in E.164 (+2637XXXXXXXX), or null. */
 function e164_zw(string $phone): ?string
 {
@@ -71,8 +115,9 @@ function send_queued_messages(int $limit = 50): array
         [$ok, $ref, $error] = message_driver_send($m['channel'], $m['to_number'], $m['body']);
         $attempts = (int) $m['attempts'] + 1;
         if ($ok) {
-            db()->prepare("UPDATE outbound_messages SET status = 'sent', attempts = ?, provider = ?, provider_ref = ?, sent_at = NOW(), error = NULL WHERE id = ?")
-                ->execute([$attempts, config('messaging.driver'), $ref, $m['id']]);
+            // One-time codes are not kept once sent.
+            db()->prepare("UPDATE outbound_messages SET status = 'sent', attempts = ?, provider = ?, provider_ref = ?, sent_at = NOW(), error = NULL, body = ? WHERE id = ?")
+                ->execute([$attempts, config('messaging.driver'), $ref, redact_codes($m['body']), $m['id']]);
             $sent++;
         } else {
             // Retry later, up to 3 attempts in total.
@@ -93,8 +138,8 @@ function message_driver_send(string $channel, string $to, string $body): array
             if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
                 return [false, null, 'log folder not writable'];
             }
-            $line = sprintf("[%s] %s to %s: %s\n", date('Y-m-d H:i:s'), strtoupper($channel), $to, $body);
-            $ok = file_put_contents($dir . '/messages.log', $line, FILE_APPEND | LOCK_EX) !== false;
+            $line = sprintf("[%s] %s to %s: %s\n", date('Y-m-d H:i:s'), strtoupper($channel), mask_phone($to), str_replace(["\r", "\n"], ' ', $body));
+            $ok = file_put_contents(message_log_path(), $line, FILE_APPEND | LOCK_EX) !== false;
             return [$ok, $ok ? 'log-' . bin2hex(random_bytes(4)) : null, $ok ? null : 'could not write log'];
 
         case 'twilio':

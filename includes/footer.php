@@ -19,6 +19,6 @@
         </form>
     </div>
 </footer>
-<script src="<?= e(url('/assets/js/app.js')) ?>"></script>
+<script src="<?= e(url('/assets/js/app.js')) ?>" data-sw="<?= e(url('/sw.js')) ?>"></script>
 </body>
 </html>

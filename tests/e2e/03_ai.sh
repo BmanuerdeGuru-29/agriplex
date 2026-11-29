@@ -32,7 +32,7 @@ echo "== 2. Crop doctor"
 t=$(tok farmer /crop_doctor.php)
 W=$(curl -s -b "$D/farmer" -L -F "_csrf=$t" -F crop=Tomato -F "photo=@$S/sick.jpg" "$B/crop_doctor.php")
 check "shows 'checking' while queued" "$(has "$W" 'Checking your photo')" "1"
-check "photo kept privately until checked" "$(ls "$APP/storage/doctor" | grep -c '\.webp$')" "1"
+check "photo kept privately until checked" "$(ls "$STORE/doctor" | grep -c '\.webp$')" "1"
 JOBP=$(SQL "SELECT MAX(id) FROM ai_jobs")
 ai_work
 R=$(get farmer "/crop_doctor.php?job=$JOBP")
@@ -43,7 +43,7 @@ check "gives actions" "$(echo "$R" | grep -c 'Agritex')" "$(echo "$R" | grep -c 
 R=$(doctor farmer Maize "$S/healthy.jpg")
 check "healthy leaf: no problems" "$(echo "$R" | grep -o 'No obvious problems found' | head -1)" "No obvious problems found"
 check "history saved" "$(SQL "SELECT COUNT(*) FROM ai_assessments WHERE kind='diagnosis'")" "2"
-check "photos deleted after the check" "$(ls "$APP/storage/doctor" | grep -c '\.webp$')" "0"
+check "photos deleted after the check" "$(ls "$STORE/doctor" | grep -c '\.webp$')" "0"
 echo "not an image" > "$S/fake.jpg"
 t=$(tok farmer /crop_doctor.php)
 check "non-image rejected" "$(curl -s -b "$D/farmer" -F "_csrf=$t" -F crop=Tomato -F "photo=@$S/fake.jpg" "$B/crop_doctor.php" | grep -c 'must be a JPEG')" "1"
@@ -77,7 +77,7 @@ check "admin sees AI grade vs agreed" "$(curl -s -b "$D/admin" "$B/dispute.php?i
 check "admin overview shows AI service" "$(curl -s -b "$D/admin" "$B/admin/index.php" | grep -o 'Offline colour checks' | head -1)" "Offline colour checks"
 
 echo "== 5. App keeps working when the AI service is down"
-cat > "$APP/config/config.local.php" <<'CFG'
+cat > "$AGRIPLEX_CONFIG_LOCAL" <<'CFG'
 <?php return ['ai' => ['url' => 'http://127.0.0.1:8099']];
 CFG
 t=$(tok farmer /listing_edit.php)
@@ -92,5 +92,5 @@ doctor farmer Tomato "$S/sick.jpg" >/dev/null
 ai_work_retries
 check "crop doctor explains service is down" "$(get farmer "/crop_doctor.php?job=$(SQL "SELECT MAX(id) FROM ai_jobs")" | grep -o 'not available right now' | head -1)" "not available right now"
 check "admin sees service not running" "$(curl -s -b "$D/admin" "$B/admin/index.php" | grep -o 'Not running' | head -1)" "Not running"
-rm -f "$APP/config/config.local.php"
+clear_local_config
 finish

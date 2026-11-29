@@ -20,8 +20,11 @@ if (PHP_SAPI !== 'cli') {
 
 require __DIR__ . '/../includes/bootstrap.php';
 
-$n = auto_confirm_due_orders();
-echo date('Y-m-d H:i:s') . " auto-confirmed $n order(s)\n";
-$r = send_pay_reminders();
-$x = expire_unpaid_orders();
-echo date('Y-m-d H:i:s') . " payment reminders sent: $r, unpaid orders cancelled: $x\n";
+run_cron_job('auto_confirm', function (): string {
+    $n = auto_confirm_due_orders();
+    echo date('Y-m-d H:i:s') . " auto-confirmed $n order(s)\n";
+    $r = send_pay_reminders();
+    $x = expire_unpaid_orders();
+    echo date('Y-m-d H:i:s') . " payment reminders sent: $r, unpaid orders cancelled: $x\n";
+    return "released $n, reminded $r, cancelled $x";
+});

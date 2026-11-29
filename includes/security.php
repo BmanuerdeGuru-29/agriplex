@@ -116,7 +116,11 @@ function send_phone_code(int $userId, string $purpose, string $target): ?string
         'INSERT INTO phone_codes (user_id, purpose, target, code_hash, expires_at) VALUES (?, ?, ?, ?, NOW() + INTERVAL ' . PHONE_CODE_MINUTES . ' MINUTE)'
     )->execute([$userId, $purpose, $local, password_hash($code, PASSWORD_DEFAULT)]);
 
-    $what = $purpose === 'payout' ? 'confirm this number for Agriplex payouts' : 'confirm your Agriplex phone number';
+    $what = match ($purpose) {
+        'payout' => 'confirm this number for Agriplex payouts',
+        'reset'  => 'reset your Agriplex password',
+        default  => 'confirm your Agriplex phone number',
+    };
     // Codes always go by SMS to the number being checked, whatever the user's alert settings.
     db()->prepare("INSERT INTO outbound_messages (user_id, channel, to_number, body) VALUES (?, 'sms', ?, ?)")
         ->execute([$userId, e164_zw($local), "Agriplex code: $code. Use it to $what. It expires in " . PHONE_CODE_MINUTES . ' minutes. Never share it with anyone.']);
@@ -152,7 +156,7 @@ function verify_phone_code(int $userId, string $purpose, string $code): array
             return ['That mobile number is already used to log in to another account.', null];
         }
         db()->prepare('UPDATE users SET login_phone = ?, phone_verified_at = NOW() WHERE id = ?')->execute([$row['target'], $userId]);
-    } else {
+    } elseif ($purpose === 'payout') {
         // Only verifies the wallet if it is still the payout number on file.
         $u = db()->prepare("UPDATE users SET payout_verified_at = NOW() WHERE id = ? AND payout_account = ? AND payout_method IN ('ecocash', 'onemoney', 'innbucks')");
         $u->execute([$userId, $row['target']]);

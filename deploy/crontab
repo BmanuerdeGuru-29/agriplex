@@ -1,0 +1,18 @@
+# Agriplex scheduled jobs. Install for the agriplex user:
+#   crontab -u agriplex deploy/crontab
+# Each line loads the settings from /etc/agriplex/agriplex.env first.
+SHELL=/bin/bash
+APP=/var/www/agriplex
+ENVF=/etc/agriplex/agriplex.env
+LOG=/var/log/agriplex
+
+# Send queued SMS/WhatsApp messages
+* * * * *    set -a; . $ENVF; php $APP/cron/send_messages.php >> $LOG/cron.log 2>&1
+# Order deadlines: release undisputed payments, payment reminders, cancel unpaid orders
+*/15 * * * * set -a; . $ENVF; php $APP/cron/auto_confirm.php >> $LOG/cron.log 2>&1
+# Daily housekeeping and personal-data clean-up (02:30 Harare time)
+30 2 * * *   set -a; . $ENVF; php $APP/cron/daily.php >> $LOG/cron.log 2>&1
+# Nightly backup of the database and photos (03:00)
+0 3 * * *    set -a; . $ENVF; $APP/deploy/backup.sh >> $LOG/backup.log 2>&1
+# The AI worker runs as a service (agriplex-worker). Without systemd, use instead:
+# * * * * *  set -a; . $ENVF; php $APP/cron/ai_worker.php >> $LOG/cron.log 2>&1

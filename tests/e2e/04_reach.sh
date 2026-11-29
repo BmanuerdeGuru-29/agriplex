@@ -2,7 +2,7 @@
 # Phone login, languages, notifications and SMS/WhatsApp queue, field agents and assisted mode, articles and prices.
 # Run through tests/run.sh, which reinstalls the demo database first.
 source "$(dirname "$0")/../lib.sh"
-rm -f "$APP/storage/logs/messages.log"
+rm -f "$(msglog)"
 
 echo "== 1. Phone login"
 check "farmer with no email logs in by phone" "$(login_url chipo 0770000008)" "$B/dashboard.php"
@@ -35,21 +35,22 @@ post farmer "/negotiation.php?id=$NEG" "action=accept" >/dev/null
 check "buyer notified of acceptance" "$(SQL "SELECT event FROM notifications WHERE user_id=(SELECT id FROM users WHERE email='buyer@agriplex.test') ORDER BY id DESC LIMIT 1")" "offer_accepted"
 OUT=$($PHP cron/send_messages.php)
 check "cron sends queued SMS via log driver" "$(echo $OUT | grep -o 'sent [0-9]*')" "sent 2"
-check "message written to log" "$(grep -c 'SMS to +263770000004' storage/logs/messages.log)" "1"
+check "message written to log, number masked" "$(grep -cF 'SMS to +26377***0004' "$(msglog)")" "1"
+check "full number not in the log" "$(grep -cF '+263770000004' "$(msglog)")" "0"
 check "queue empty after sending" "$(SQL "SELECT COUNT(*) FROM outbound_messages WHERE status='queued'")" "0"
 post buyer /profile.php "name=Farai+Ndlovu&organization=Harare+Fresh+Produce+Traders&phone=0770000004&district=Harare&state=Harare&payout_method=ecocash&payout_account=0770000004&payout_name=Farai+Ndlovu&language=sn&notify_whatsapp=1" >/dev/null
 check "preferences saved (Shona, WhatsApp only)" "$(SQL "SELECT CONCAT(language,'/',notify_sms,'/',notify_whatsapp) FROM users WHERE email='buyer@agriplex.test'")" "sn/0/1"
 O=$(SQL "SELECT MAX(id) FROM orders")
 post farmer "/order.php?id=$O" "action=cancel" >/dev/null
 check "Shona WhatsApp message for buyer" "$(SQL "SELECT CONCAT(channel,': ',LEFT(body,30)) FROM outbound_messages ORDER BY id DESC LIMIT 1")" "whatsapp: Odha #$O yakanzurwa. http://127"
-cat > "$APP/config/config.local.php" <<'CFG'
+cat > "$AGRIPLEX_CONFIG_LOCAL" <<'CFG'
 <?php return ['messaging' => ['driver' => 'twilio']];
 CFG
 $PHP cron/send_messages.php >/dev/null
 check "unconfigured Twilio: message retried, not lost" "$(SQL "SELECT CONCAT(status,'/',attempts,'/',LEFT(error,25)) FROM outbound_messages ORDER BY id DESC LIMIT 1")" "queued/1/Twilio is not configured "
 $PHP cron/send_messages.php >/dev/null; $PHP cron/send_messages.php >/dev/null
 check "fails after 3 attempts" "$(SQL "SELECT CONCAT(status,'/',attempts) FROM outbound_messages ORDER BY id DESC LIMIT 1")" "failed/3"
-rm -f "$APP/config/config.local.php"
+clear_local_config
 
 echo "== 4. Field agents"
 login agent agent@agriplex.test >/dev/null

@@ -1,0 +1,64 @@
+# Runs on every push and pull request: PHP syntax, translations, PHP and
+# Python unit tests, then every end-to-end suite against a fresh MariaDB.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_USER: root
+      DB_PASS: root
+      TZ: Africa/Harare
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, gd, exif, fileinfo, mbstring, curl, openssl
+          ini-values: date.timezone=Africa/Harare
+          coverage: none
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python packages and the MySQL client
+        run: |
+          pip install -r ai/requirements.txt
+          command -v mysql || (sudo apt-get update && sudo apt-get install -y mariadb-client)
+
+      - name: PHP syntax
+        run: find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - name: Start the AI service (offline colour checks)
+        run: |
+          AGRIPLEX_AI_BACKEND=heuristic python ai/server.py > ai-server.log 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8090/health && break; sleep 1; done
+
+      - name: Tests (translations, unit, end-to-end)
+        run: bash tests/run.sh
+
+      - name: Logs from a failed run
+        if: failure()
+        run: |
+          tail -n 50 ai-server.log || true
+          cat tests/.data/storage/logs/errors-*.log 2>/dev/null | tail -n 100 || true

@@ -31,11 +31,15 @@ if (is_post()) {
     if (mb_strlen($form['name']) < 2 || mb_strlen($form['name']) > 120) {
         $errors['name'] = 'Enter your full name.';
     }
-    if (!filter_var($form['email'], FILTER_VALIDATE_EMAIL) || mb_strlen($form['email']) > 190) {
-        $errors['email'] = 'Enter a valid email address.';
+    // Email is optional: most farmers sign up and log in with their mobile number.
+    $mobile = normalise_zw_mobile($form['phone']);
+    if ($form['email'] !== '' && (!filter_var($form['email'], FILTER_VALIDATE_EMAIL) || mb_strlen($form['email']) > 190)) {
+        $errors['email'] = t('reg.bad_email');
     }
-    if ($form['phone'] !== '' && !preg_match('/^\+?[0-9 ]{7,20}$/', $form['phone'])) {
-        $errors['phone'] = 'Enter a valid phone number.';
+    if ($form['email'] === '' && $mobile === null) {
+        $errors['phone'] = t('reg.need_mobile');
+    } elseif ($form['phone'] !== '' && !preg_match('/^\+?[0-9 ]{7,20}$/', $form['phone'])) {
+        $errors['phone'] = t('reg.bad_phone');
     }
     if ($form['district'] === '' || $form['state'] === '') {
         $errors['location'] = 'Enter your district and province.';
@@ -50,11 +54,18 @@ if (is_post()) {
         $errors['role'] = 'Too many accounts have been created from this connection recently. Please try again later.';
     }
 
-    if (!$errors) {
+    if (!$errors && $form['email'] !== '') {
         $exists = db()->prepare('SELECT 1 FROM users WHERE email = ?');
         $exists->execute([$form['email']]);
         if ($exists->fetchColumn()) {
-            $errors['email'] = 'An account with this email already exists.';
+            $errors['email'] = t('reg.email_taken');
+        }
+    }
+    if (!$errors && $mobile !== null) {
+        $exists = db()->prepare('SELECT 1 FROM users WHERE login_phone = ?');
+        $exists->execute([$mobile]);
+        if ($exists->fetchColumn()) {
+            $errors['phone'] = t('reg.phone_taken');
         }
     }
 
@@ -65,17 +76,23 @@ if (is_post()) {
             'INSERT INTO users (role, name, organization, email, phone, password_hash, district, state, language)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
-            $form['role'], $form['name'], $form['organization'] ?: null, $form['email'],
+            $form['role'], $form['name'], $form['organization'] ?: null, $form['email'] ?: null,
             $form['phone'] ?: null, password_hash($password, PASSWORD_DEFAULT), $form['district'], $form['state'],
             current_language(),
         ]);
         $newId = (int) db()->lastInsertId();
         rate_record('register', rate_subjects());
-        $mobile = normalise_zw_mobile($form['phone']);
         $codeSent = $mobile !== null && send_phone_code($newId, 'phone', $mobile) === null;
-        attempt_login($form['email'], $password);
-        flash('success', 'Welcome to Agriplex, ' . $form['name'] . '!'
-            . ($codeSent ? " We sent a code to $mobile: enter it on your profile page to log in with your phone number too." : ''));
+        $u = db()->prepare('SELECT * FROM users WHERE id = ?');
+        $u->execute([$newId]);
+        complete_login($u->fetch(), $form['email'] !== '' ? $form['email'] : (string) $mobile);
+        if ($form['email'] === '') {
+            // Their number is their login, so it must be confirmed before they next log in.
+            flash('success', t('reg.welcome', ['name' => $form['name']]) . ' ' . t('reg.confirm_phone_needed', ['phone' => (string) $mobile]));
+            redirect('/profile.php');
+        }
+        flash('success', t('reg.welcome', ['name' => $form['name']])
+            . ($codeSent ? ' ' . t('reg.confirm_phone_optional', ['phone' => (string) $mobile]) : ''));
         redirect('/dashboard.php');
     }
 }
@@ -108,13 +125,14 @@ require __DIR__ . '/../includes/header.php';
         </label>
 
         <div class="grid-2">
-            <label>Email
-                <input type="email" name="email" value="<?= e($form['email']) ?>" required autocomplete="email">
+            <label><?= e(t('reg.mobile')) ?>
+                <input type="tel" name="phone" value="<?= e($form['phone']) ?>" autocomplete="tel" placeholder="0771234567">
             </label>
-            <label>Phone <span class="muted">(optional)</span>
-                <input type="tel" name="phone" value="<?= e($form['phone']) ?>" autocomplete="tel">
+            <label><?= e(t('reg.email')) ?> <span class="muted">(<?= e(t('reg.optional')) ?>)</span>
+                <input type="email" name="email" value="<?= e($form['email']) ?>" autocomplete="email">
             </label>
         </div>
+        <p class="muted small"><?= e(t('reg.contact_help')) ?></p>
         <?php if (isset($errors['email'])): ?><p class="field-error"><?= e($errors['email']) ?></p><?php endif; ?>
         <?php if (isset($errors['phone'])): ?><p class="field-error"><?= e($errors['phone']) ?></p><?php endif; ?>
 

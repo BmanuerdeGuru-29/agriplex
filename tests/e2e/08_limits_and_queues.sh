@@ -88,7 +88,7 @@ check "test photo carries location data" "$(grep -c 'SECRET-FARM-LOCATION' "$S/g
 t=$(tok farmer /listing_edit.php)
 curl -s -b "$D/farmer" -o /dev/null -F "_csrf=$t" -F crop_id=1 -F "title=Photo test" -F unit=crate -F quantity_total=10 -F min_order_qty=1 -F price_per_unit=7 -F quality_grade=A -F district=Mutoko -F "state=Mashonaland East" -F status=active -F "photo=@$S/gps.jpg" "$B/listing_edit.php"
 P=$(SQL "SELECT photo_path FROM listings WHERE title='Photo test'")
-F="$APP/public/uploads/listings/$P"
+F="$UPLOADS/$P"
 check "saved as WebP" "${P##*.}" "webp"
 check "metadata removed" "$(grep -c -e 'SECRET-FARM-LOCATION' -e 'Exif' "$F")" "0"
 check "turned upright and shrunk to 1280 px" "$("$PHP" -r '$s = getimagesize($argv[1]); echo $s[0], "x", $s[1];' "$F")" "853x1280"
@@ -131,7 +131,7 @@ post buyer "/order.php?id=$O3" "action=pay&delivery_address=Harare&method=web" >
 check "buyer charged goods plus fee exactly" "$(SQL "SELECT amount FROM payments WHERE order_id=$O3")" "261.68"
 
 echo "== 6. Sessions time out"
-SAVE=$("$PHP" -r 'echo ini_get("session.save_path");')
+SAVE="$STORE/sessions"
 sid() { grep agriplex_sid "$D/$1" | awk '{print $7}'; }
 age_session() { sed -i "s/last_seen|i:[0-9]*;/last_seen|i:$(( $(date +%s) - $2 ));/" "$SAVE/sess_$(sid "$1")"; }
 login admin admin@agriplex.test

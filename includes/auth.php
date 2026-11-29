@@ -32,7 +32,10 @@ function current_user(): ?array
             $stmt = db()->prepare('SELECT * FROM users WHERE id = ?');
             $stmt->execute([$_SESSION['user_id']]);
             $row = $stmt->fetch();
-            if ($row && $row['status'] === 'active') {
+            // A password change (e.g. a reset after a lost phone) ends older sessions.
+            $stale = $row && $row['password_changed_at'] !== null
+                && strtotime($row['password_changed_at']) > (int) ($_SESSION['login_at'] ?? 0);
+            if ($row && $row['status'] === 'active' && !$stale) {
                 $user = $row;
             } else {
                 unset($_SESSION['user_id']);
@@ -86,7 +89,7 @@ function attempt_login(string $email, string $password): ?string
 
     // Throttling is stored in the database, so clearing cookies does not reset it.
     if (login_throttled($identifier, client_ip())) {
-        return 'Too many failed attempts. Please wait 15 minutes and try again.';
+        return t('login.throttled');
     }
 
     $stmt = $phone !== null
@@ -97,10 +100,10 @@ function attempt_login(string $email, string $password): ?string
 
     if (!$user || !password_verify($password, $user['password_hash'])) {
         record_login_attempt($identifier, false);
-        return 'Incorrect email/phone or password.';
+        return t('login.wrong');
     }
     if ($user['status'] !== 'active') {
-        return 'This account has been suspended. Please contact support.';
+        return t('login.suspended');
     }
 
     if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
@@ -258,6 +261,76 @@ function session_limits(string $role): array
         max(60, (int) config($admin ? 'session.admin_idle_minutes' : 'session.idle_minutes', 720) * 60),
         max(3600, (int) config($admin ? 'session.admin_max_hours' : 'session.max_hours', 168) * 3600),
     ];
+}
+
+// ---------------------------------------------------------------------------
+// Password reset by SMS code
+// ---------------------------------------------------------------------------
+// Most farmers have no email address, so a reset code is texted to the
+// account's mobile number: the confirmed login number if there is one,
+// otherwise the phone number on the account. Admins need a confirmed number.
+
+const RESET_PENDING_MINUTES = 15;
+
+/** [user, mobile number] for an email address or mobile number, or null. */
+function find_reset_account(string $identifier): ?array
+{
+    $identifier = trim($identifier);
+    if (str_contains($identifier, '@')) {
+        $s = db()->prepare("SELECT * FROM users WHERE email = ? AND status = 'active'");
+        $s->execute([mb_strtolower($identifier)]);
+        $user = $s->fetch() ?: null;
+    } else {
+        $phone = normalise_zw_mobile($identifier);
+        if ($phone === null) {
+            return null;
+        }
+        $s = db()->prepare("SELECT * FROM users WHERE login_phone = ? AND status = 'active'");
+        $s->execute([$phone]);
+        $user = $s->fetch() ?: null;
+        if (!$user) {
+            // Not confirmed yet (e.g. signed up and never entered the code):
+            // only if exactly one account has this number.
+            $s = db()->prepare(
+                "SELECT * FROM users WHERE login_phone IS NULL AND status = 'active' AND role <> 'admin'
+                   AND RIGHT(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', ''), 9) = ?"
+            );
+            $s->execute([substr($phone, 1)]);
+            $matches = array_values(array_filter($s->fetchAll(), fn ($u) => normalise_zw_mobile((string) $u['phone']) === $phone));
+            $user = count($matches) === 1 ? $matches[0] : null;
+        }
+    }
+    if (!$user) {
+        return null;
+    }
+    $number = $user['login_phone'] ?: ($user['role'] === 'admin' ? null : normalise_zw_mobile((string) $user['phone']));
+    return $number === null ? null : [$user, $number];
+}
+
+/**
+ * Finish a reset: check the code, set the new password, confirm the number
+ * (the user has just proved they have it) and end every other session.
+ * Returns an error message or null.
+ */
+function complete_password_reset(int $userId, string $code, string $password): ?string
+{
+    if (strlen($password) < 8) {
+        return 'Use at least 8 characters for your new password.';
+    }
+    [$err, $number] = verify_phone_code($userId, 'reset', $code);
+    if ($err) {
+        return $err;
+    }
+    db()->prepare('UPDATE users SET password_hash = ?, password_changed_at = NOW() WHERE id = ?')
+        ->execute([password_hash($password, PASSWORD_DEFAULT), $userId]);
+    $taken = db()->prepare('SELECT 1 FROM users WHERE login_phone = ? AND id <> ?');
+    $taken->execute([$number, $userId]);
+    if (!$taken->fetchColumn()) {
+        db()->prepare('UPDATE users SET login_phone = ?, phone_verified_at = COALESCE(phone_verified_at, NOW()) WHERE id = ? AND (login_phone IS NULL OR login_phone = ?)')
+            ->execute([$number, $userId, $number]);
+    }
+    notify($userId, 'password_changed');
+    return null;
 }
 
 function logout(): void

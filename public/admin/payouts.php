@@ -10,6 +10,11 @@ $me = require_login('admin');
 
 if (is_post()) {
     csrf_check();
+    if (input('action') === 'approve_selected') {
+        [$error, $n] = approve_payouts((array) ($_POST['ids'] ?? []), $me, input('code'));
+        flash($error ? 'error' : 'success', $error ?: "$n payout(s) approved. Another admin can now send them, one by one or in a batch.");
+        redirect('/admin/payouts.php', array_filter(['status' => query('status')]));
+    }
     $id = (int) input('payout_id');
     $error = match (input('action')) {
         'approve' => approve_payout($id, $me, input('code')),
@@ -65,6 +70,18 @@ require __DIR__ . '/nav.php';
     <?php if ($adminCount < 2): ?><div class="flash flash-error">Only one active admin: payouts cannot be sent until a second admin account exists (Admin → Users), or two-admin approval is turned off with AGRIPLEX_PAYOUT_TWO_ADMINS=0.</div><?php endif; ?>
 <?php endif; ?>
 
+<?php $selectable = $twoAdmins && $status === 'pending'; ?>
+<?php if ($selectable): ?>
+    <form method="post" id="bulk-approve" class="payout-form bulk-bar">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="approve_selected">
+        <span class="small">Tick payouts below to approve them together.</span>
+        <?php if ($needCode): ?><input type="text" name="code" placeholder="Authenticator code" inputmode="numeric" maxlength="7" autocomplete="one-time-code"><?php endif; ?>
+        <button class="btn btn-small" type="submit">Approve selected</button>
+        <a class="small" href="<?= e(url('/admin/payout_batches.php')) ?>">Send approved payouts in a batch →</a>
+    </form>
+<?php endif; ?>
+
 <nav class="tabs">
     <?php foreach (['pending' => 'Pending', 'failed' => 'Failed', 'paid' => 'Sent', 'all' => 'All'] as $s => $label): ?>
         <a class="<?= $status === $s ? 'active' : '' ?>" href="<?= e(url('/admin/payouts.php', ['status' => $s])) ?>"><?= e($label) ?></a>
@@ -77,7 +94,11 @@ require __DIR__ . '/nav.php';
         <tbody>
         <?php foreach ($payouts as $p): ?>
             <tr>
-                <td>#<?= e($p['id']) ?><br><span class="muted small"><?= e(fmt_datetime($p['created_at'])) ?></span></td>
+                <td>
+                    <?php if ($selectable && $p['approved_by'] === null): ?><label class="inline"><input type="checkbox" name="ids[]" value="<?= e($p['id']) ?>" form="bulk-approve" aria-label="Select payout #<?= e($p['id']) ?>"></label><?php endif; ?>
+                    #<?= e($p['id']) ?><br><?php if ($p['batch_id']): ?><a class="badge" href="<?= e(url('/admin/payout_batches.php', ['id' => $p['batch_id']])) ?>">batch #<?= e($p['batch_id']) ?></a><br><?php endif; ?>
+                    <span class="muted small"><?= e(fmt_datetime($p['created_at'])) ?></span>
+                </td>
                 <td><a href="<?= e(url('/order.php', ['id' => $p['order_id']])) ?>">#<?= e($p['order_id']) ?></a><br><span class="muted small"><?= e($p['listing_title']) ?></span></td>
                 <td><?= ['seller_payout' => 'Seller payment', 'buyer_refund' => 'Buyer refund', 'transporter_payout' => 'Transporter payment'][$p['type']] ?></td>
                 <td><?= e($p['recipient_name']) ?><br><span class="muted small"><?= e($p['recipient_phone']) ?></span></td>

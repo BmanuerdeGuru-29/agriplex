@@ -21,10 +21,13 @@ require __DIR__ . '/../includes/bootstrap.php';
 
 $mode = $argv[1] ?? '';
 do {
-    [$done, $failed] = ai_run_queue($mode === '--once' ? 1000 : 20, $mode === '--once' ? 0 : 50);
-    if ($done || $failed || $mode !== '--loop') {
-        echo date('Y-m-d H:i:s') . " AI checks done: $done, failed or retrying: $failed\n";
-    }
+    run_cron_job('ai_worker', function () use ($mode, &$done, &$failed): string {
+        [$done, $failed] = ai_run_queue($mode === '--once' ? 1000 : 20, $mode === '--once' ? 0 : 50);
+        if ($done || $failed || $mode !== '--loop') {
+            echo date('Y-m-d H:i:s') . " AI checks done: $done, failed or retrying: $failed\n";
+        }
+        return "done $done, failed or retrying $failed";
+    });
     if ($mode === '--loop' && !$done && !$failed) {
         sleep(2);
     }

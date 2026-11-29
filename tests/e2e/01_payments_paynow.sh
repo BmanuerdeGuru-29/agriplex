@@ -81,7 +81,7 @@ for p in /admin/index.php /admin/payments.php /profile.php; do check "admin $p" 
 check "buyer profile" "$(curl -s -b "$D/buyer" -o /dev/null -w '%{http_code}' "$B/profile.php")" "200"
 
 echo "== 7. Paynow protocol (fake Paynow server on :8001)"
-cat > "$APP/config/config.local.php" <<'CFG'
+cat > "$AGRIPLEX_CONFIG_LOCAL" <<'CFG'
 <?php
 return ['payments' => ['provider' => 'paynow'], 'paynow' => [
   'integration_id' => '12345', 'integration_key' => 'test-integration-key', 'auth_email' => 'merchant@example.com',
@@ -114,5 +114,5 @@ curl -s -o /dev/null -X POST --data "$(mk $REF 20.40 Cancelled)" $B/webhooks/pay
 check "'Cancelled' marks payment failed, order still payable" "$(SQL "SELECT CONCAT(o.status,'/',p.status) FROM orders o JOIN payments p ON p.order_id=o.id WHERE p.provider_ref='$REF'")" "agreed/failed"
 SQL "UPDATE payments SET poll_url='http://evil.example/poll' WHERE provider_ref='$REF'"
 check "status page does not call non-Paynow poll URLs" "$(curl -s -b "$D/buyer" -o /dev/null -w '%{http_code}' "$B/pay/status.php?ref=$REF")" "200"
-rm -f "$APP/config/config.local.php"
+clear_local_config
 finish

@@ -19,7 +19,7 @@ pay_web() {
 # Latest SMS code sent to a number (sends the queue to the log first).
 code_for() {
   "$PHP" "$APP/cron/send_messages.php" >/dev/null
-  grep "to +263${1:1}:" "$APP/storage/logs/messages.log" | grep -o 'Agriplex code: [0-9]\{6\}' | tail -1 | grep -o '[0-9]\{6\}'
+  grep -F "to $(masked "$1"):" "$(msglog)" | grep -o 'Agriplex code: [0-9]\{6\}' | tail -1 | grep -o '[0-9]\{6\}'
 }
 
 echo "== 1. Login redirect only goes to local pages"

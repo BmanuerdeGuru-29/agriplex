@@ -145,13 +145,15 @@ Transporters are never asked to pay upfront. If the transporter withdraws, the b
 ### Field agents, languages and notifications
 
 - **Field agents** are created by an admin (*Admin → Users → Create a field agent*). An agent registers farmers with just a name and mobile number, gives them a starting PIN in person, and can click **Help this farmer** to work in the farmer's account. A banner shows assisted mode, every action is labelled with the agent's name, and payout details and passwords stay off-limits.
-- **Phone login:** anyone with a valid Zimbabwean mobile number can log in with it instead of an email address.
-- **Languages:** English, chiShona and isiNdebele, from the switcher in the header or the profile page. The Shona and Ndebele text is a draft that needs review by native speakers; untranslated pages show English. Strings live in `lang/`.
+- **Phone login and sign-up without email:** people can sign up with just a Zimbabwean mobile number (email is optional) and log in with it once they have entered the SMS code. **Forgot your password?** on the login page texts a 6-digit code to the account's number; entering it with a new password signs out every other session. Anyone who has lost their number is directed to a field agent or support.
+- **Languages:** English, chiShona and isiNdebele, from the switcher in the header or the profile page. Every interface string in `lang/` has a Shona and an Ndebele version, and `php tests/i18n_check.php` (also run by the test runner and CI) fails if one is missing or its `{placeholders}` differ. The Shona and Ndebele text is a draft that needs review by native speakers. Much page text and many error messages are still written directly in the PHP pages, in English; move them into `lang/` page by page (sign-up, login, password reset, the crop doctor and phone menus are done).
+- **Feature phones:** a USSD menu (`public/ussd.php`: market prices, my orders, my listings, sell produce in a few steps, help) and SMS keywords (`public/webhooks/sms.php`: PRICES [crop], ORDERS, LISTINGS, STOP/START for alerts, HELP, with Shona and Ndebele keywords too). Both recognise people by their confirmed login number and reply in their language. See docs/DEPLOYMENT.md to connect a USSD gateway and Twilio.
+- **Works offline:** a service worker (`public/sw.js`) saves the marketplace, listings, prices and learning pages as they are visited, so they still open without a connection; other pages show a "You are offline" page. Logging out clears the saved pages.
 - **Notifications:** offers, payments, deliveries, disputes, payouts and transport updates appear under the 🔔 bell and, by each user's choice, by SMS and/or WhatsApp in their language. Messages are queued and sent by a scheduled job (every minute or so):
   ```powershell
   C:\xampp\php\php.exe cron/send_messages.php
   ```
-  The default `log` driver writes them to `storage/logs/messages.log`. For real delivery set `AGRIPLEX_MESSAGING_DRIVER=twilio` with `AGRIPLEX_TWILIO_SID`, `AGRIPLEX_TWILIO_TOKEN`, `AGRIPLEX_TWILIO_SMS_FROM` and, for WhatsApp, `AGRIPLEX_TWILIO_WHATSAPP_FROM` (a WhatsApp-approved Twilio sender). Failed messages are retried up to three times.
+  The default `log` driver writes them to `storage/logs/messages-YYYY-MM-DD.log`, with phone numbers masked; log files are deleted after 14 days (`messaging.log_keep_days`). One-time codes are blanked once sent, and the text and full numbers of sent messages are removed from the database after 30 days (`messaging.keep_message_days`) by `cron/daily.php`. For real delivery set `AGRIPLEX_MESSAGING_DRIVER=twilio` with `AGRIPLEX_TWILIO_SID`, `AGRIPLEX_TWILIO_TOKEN`, `AGRIPLEX_TWILIO_SMS_FROM` and, for WhatsApp, `AGRIPLEX_TWILIO_WHATSAPP_FROM` (a WhatsApp-approved Twilio sender). Failed messages are retried up to three times.
 - **Learn and market prices:** `/learn.php` has free farming advice articles (admins write them under *Admin → Articles*), and `/prices.php` shows average traded and asking prices from real Agriplex orders and listings.
 
 ### Plans, finance and partners
@@ -209,7 +211,7 @@ python -m unittest discover -s ai -v
 Agriplex is set up for the Zimbabwean market: prices and payments are in **US dollars**, collected through **[Paynow](https://www.paynow.co.zw)**.
 
 - **How money flows:** the buyer pays through Paynow (Paynow checkout for cards/Zimswitch, or an EcoCash / OneMoney prompt on their phone). The money lands in Agriplex's Paynow merchant account. Agriplex holds it until the buyer confirms delivery, then pays the farmer.
-- **Payouts are manual:** Paynow has no public payout or refund API, so seller payments and buyer refunds appear in **Admin → Payouts**. An admin sends each one (EcoCash, OneMoney, InnBucks or bank transfer) and records the transfer reference. Farmers add their payout details on their **Profile** page. Mobile-money payments are refunded to the number that paid.
+- **Payouts are manual, but batched:** Paynow has no public payout or refund API, so seller payments and buyer refunds appear in **Admin → Payouts**. Admins can approve many at once (tick them, one authenticator code), and **Admin → Payout batches** groups approved payouts by method into a CSV for the EcoCash/OneMoney bulk payment portal or the bank. Afterwards an admin uploads the portal's results file (or enters one reference for the whole batch) and every payout is marked sent or failed in one go. Single payouts can still be sent one by one. Farmers add their payout details on their **Profile** page. Mobile-money payments are refunded to the number that paid.
 - **Status updates:** Paynow posts results to `POST /webhooks/payment.php` (hash-verified, processed once per reference and status). The payment status page also asks Paynow directly, which is what makes payments work on localhost where Paynow cannot reach the site.
 - **Fee:** buyers pay a 2% platform fee (`payments.buyer_fee_percent`). It is refunded on full refunds and kept on releases and partial refunds.
 - **Paying in time:** once an offer is accepted, the buyer has 48 hours (`payments.unpaid_order_hours`) to pay. They are reminded 12 hours before the deadline. After it, the order is cancelled and the quantity goes back on the listing, so nobody can tie up a farmer's stock by agreeing and never paying. A checkout started in the last 30 minutes is given time to finish, and money that still arrives after cancellation is refunded automatically.
@@ -235,6 +237,8 @@ Before going live, confirm with Paynow: which statuses mean "paid" (set in `payn
 > **Regulatory note:** with Paynow, Agriplex receives buyers' money and holds it until delivery. Holding customer funds may require authorisation under Zimbabwe's national payment systems rules. Check with the Reserve Bank of Zimbabwe or a lawyer before taking real payments.
 
 ### Running in production
+
+**[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** is a step-by-step guide for an Ubuntu server (nginx, PHP-FPM, MariaDB, TLS, background services, cron, nightly backups with off-site copies, health checks and error alerts), with ready-made files in `deploy/`. Once live, point an uptime monitor at `/health.php`.
 
 Set `AGRIPLEX_ENV=production` on the live server. Agriplex then **refuses to start** (HTTP 503, details in the PHP error log; cron scripts exit with an error) if any of these is still a development default:
 
@@ -264,18 +268,20 @@ Security behaviour to know about:
 
 ## 🧪 Testing
 
-End-to-end tests drive the running app over HTTP, the way a browser would, and check the database after each step.
+End-to-end tests drive the app over HTTP, the way a browser would, and check the database after each step. PHP and Python unit tests cover the building blocks.
 
 ```powershell
-bash tests/run.sh --yes
+bash tests/run.sh
 ```
 
-> **Warning:** the runner reinstalls the demo database before each suite, deleting all data in the configured database. Only run it against a development database.
+The runner uses its **own database** (`agriplex_test`, created if missing; the name must end in `_test`), starts its **own PHP server** on `127.0.0.1:8010`, and keeps files and settings in `tests/.data/` and `public/uploads/test/`. Your development database, photos and `config/config.local.php` are never touched, and your development server can keep running. It needs MySQL/MariaDB, curl and Python 3 with Pillow and NumPy. Start the AI service (`python ai/server.py`) to include the AI suite; otherwise it is skipped. A fake Paynow server is started on port 8001.
 
-It needs the app on `http://127.0.0.1:8000`, MySQL, curl and Python 3 with Pillow and NumPy. Start the AI service (`python ai/server.py`) to include the AI suite; otherwise it is skipped. The runner starts a fake Paynow server on port 8001 for the Paynow protocol tests, and backs up and restores any `config/config.local.php`.
+GitHub Actions (`.github/workflows/ci.yml`) runs everything on each push and pull request, against a fresh MariaDB.
 
 | Suite | Covers |
 |---|---|
+| `translations` | Every English string has Shona and Ndebele versions with the same placeholders (`tests/i18n_check.php`) |
+| `php-unit` | Money in cents, TOTP, redirects, phone numbers, encryption, CSV safety, Twilio signatures (`tests/unit/`) |
 | `python-ai-unit` | Offline image analysis and the AI HTTP service (`ai/test_analysis.py`) |
 | `01_payments_paynow` | USD locale, EcoCash and web payments, payouts, payout queue, Paynow hashing and status updates |
 | `02_transport` | Delivery jobs, bids, transport payments, collection and delivery photos, payouts and refunds |
@@ -285,15 +291,18 @@ It needs the app on `http://127.0.0.1:8000`, MySQL, curl and Python 3 with Pillo
 | `06_security` | Login redirect guard and limits, payout changes and holds, SMS codes, seller verification, audit log, headers, production checks, release reminder |
 | `07_admin_2fa` | Admin authenticator codes, code reuse and limits, recovery codes, setup for new admins, reset, encrypted secrets, two-admin payout approval |
 | `08_limits_and_queues` | Unpaid orders expiring, rate limits, photo cleaning and resizing, the AI queue, amounts in cents, session timeouts |
+| `09_product_ops` | Password reset by SMS, sign-up without email, message log privacy, USSD and SMS menus, offline pages, payout batches, health check, error pages |
 | `smoke` | Every page loaded as every type of user, failing on server errors or PHP warnings |
 
-Run one suite by name, e.g. `bash tests/run.sh --yes transport`. Settings such as `AGRIPLEX_URL`, `PHP`, `MYSQL` and `DB_NAME` can be overridden with environment variables (see `tests/lib.sh`).
+Run one suite by name, e.g. `bash tests/run.sh transport`. Settings such as `TEST_PORT`, `PHP`, `MYSQL` and `DB_HOST`/`DB_USER`/`DB_PASS`/`DB_NAME` can be overridden with environment variables (see `tests/lib.sh`).
 
 ## 📁 Project Structure
 
 ```
 config/        App, database and payment settings (config.local.php overrides)
 cron/          Scheduled jobs (order deadlines, AI worker, send SMS/WhatsApp, daily housekeeping)
+deploy/        Server files: nginx, PHP-FPM, systemd services, crontab, backup script
+docs/          Deployment guide
 lang/          Interface strings: English, chiShona, isiNdebele
 database/      schema.sql, migrations/, install.php and migrate.php
 includes/      Bootstrap, auth, marketplace, escrow, disputes & ratings, layout
@@ -301,7 +310,7 @@ includes/payments/  Payment gateway interface, Paynow and sandbox gateways
 public/        Web root: pages, profile, admin/ (incl. payouts), pay/, webhooks/, assets/, uploads/
 storage/       Private files (dispute evidence, delivery photos), not web-accessible
 ai/           Python AI service (grading, crop doctor) and its tests
-tests/         End-to-end tests, smoke test and fake Paynow server
+tests/         End-to-end, unit and translation tests, smoke test and fake Paynow server
 reports/       Market research report
 ```
 

@@ -1,56 +1,60 @@
 #!/bin/bash
 # Run the Agriplex test suites.
 #
-#   bash tests/run.sh --yes            # everything
-#   bash tests/run.sh --yes transport  # only suites whose name contains "transport"
+#   bash tests/run.sh               # everything
+#   bash tests/run.sh transport     # only suites whose name contains "transport"
 #
-# WARNING: reinstalls the demo database before each suite, deleting ALL data
-# in the configured database. Never point it at a database you care about.
+# The tests run against their own database (agriplex_test, created if
+# missing and reinstalled before each suite), their own PHP server on
+# 127.0.0.1:8010 (started here) and their own folders (tests/.data and
+# public/uploads/test). Your development database, uploads and
+# config/config.local.php are not touched. See tests/lib.sh for settings.
 #
-# Needs: the app running (php -S 127.0.0.1:8000 -t public), MySQL, curl, Python 3
-# with Pillow + NumPy. The AI suite also needs `python ai/server.py` running;
-# it is skipped if the AI service isn't reachable. The Paynow suite starts a
-# fake Paynow server on 127.0.0.1:8001 automatically.
+# Needs: PHP, MySQL/MariaDB, curl, Python 3 with Pillow + NumPy. The AI suite
+# also needs `python ai/server.py` running; it is skipped if the AI service
+# isn't reachable. The Paynow suite starts a fake Paynow server on
+# 127.0.0.1:8001 automatically.
 
 source "$(dirname "$0")/lib.sh"
 
-if [ "${1:-}" != "--yes" ]; then
-    echo "This deletes all data in database '$DB_NAME' and reloads the demo data before each suite."
-    echo "Run again with --yes to continue:  bash tests/run.sh --yes [filter]"
-    exit 2
-fi
-FILTER="${2:-}"
+FILTER=""
+for arg in "$@"; do
+    [ "$arg" = "--yes" ] && continue # accepted for compatibility; no longer needed
+    FILTER="$arg"
+done
 
-if ! curl -s -o /dev/null "$B/login.php"; then
-    echo "The app is not reachable at $B. Start it with:  $PHP -S 127.0.0.1:8000 -t public"
+if ! "$MYSQL" -h "$DB_HOST" -u "$DB_USER" ${DB_PASS:+-p"$DB_PASS"} -e "CREATE DATABASE IF NOT EXISTS \`$DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"; then
+    echo "Cannot reach MySQL at $DB_HOST as $DB_USER."
     exit 1
 fi
 
-# Keep any real config.local.php safe: some tests write a temporary one.
-LOCAL_CFG="$APP/config/config.local.php"
-BACKUP=""
-if [ -f "$LOCAL_CFG" ]; then
-    BACKUP="$S/config.local.php.bak"
-    cp "$LOCAL_CFG" "$BACKUP"
-fi
-
+APP_PID=""
 FAKE_PID=""
 cleanup() {
     [ -n "$FAKE_PID" ] && kill "$FAKE_PID" 2>/dev/null
-    if [ -n "$BACKUP" ]; then cp "$BACKUP" "$LOCAL_CFG"; else rm -f "$LOCAL_CFG"; fi
-    reset_demo >/dev/null 2>&1
+    [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null
+    clear_local_config
     rm -rf "$S"
 }
 trap cleanup EXIT
 
 reset_demo() {
-    find "$APP/storage" "$APP/public/uploads/listings" -type f ! -name .gitkeep ! -name .htaccess -delete 2>/dev/null
-    rm -rf "$APP/storage/logs"
+    find "$STORE" "$UPLOADS" -type f -delete 2>/dev/null
     "$PHP" "$APP/database/install.php" --demo >/dev/null
 }
 
+# The app under test, with the test settings exported by lib.sh.
+mkdir -p "$STORE/sessions"
+"$PHP" -d session.save_path="$STORE/sessions" -S "127.0.0.1:$TEST_PORT" -t "$APP/public" >/dev/null 2>&1 &
+APP_PID=$!
 AGRIPLEX_FAKE_PAYNOW_LOG="$FAKE_PAYNOW_LOG" "$PHP" -S 127.0.0.1:8001 "$APP/tests/fakepaynow/router.php" >/dev/null 2>&1 &
 FAKE_PID=$!
+reset_demo
+for i in $(seq 1 50); do curl -s -o /dev/null "$B/login.php" && break; sleep 0.2; done
+if ! curl -s -o /dev/null "$B/login.php"; then
+    echo "The test server did not start on $B (is port $TEST_PORT free?)."
+    exit 1
+fi
 
 AI_UP=0
 curl -s -o /dev/null "http://127.0.0.1:8090/health" && AI_UP=1
@@ -64,6 +68,8 @@ run_suite() { # name, command...
     if "$@"; then RESULTS+=("PASS  $name"); else RESULTS+=("FAIL  $name"); FAILED=$((FAILED + 1)); fi
 }
 
+run_suite "translations" "$PHP" "$APP/tests/i18n_check.php"
+run_suite "php-unit" "$PHP" "$APP/tests/unit/run.php"
 run_suite "python-ai-unit" python -W ignore -m unittest discover -s "$APP/ai"
 
 for suite in "$APP"/tests/e2e/*.sh; do
@@ -72,15 +78,18 @@ for suite in "$APP"/tests/e2e/*.sh; do
         RESULTS+=("SKIP  $name (AI service not running: python ai/server.py)")
         continue
     fi
+    if [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]]; then continue; fi
     reset_demo
     clear_local_config
     run_suite "$name" bash "$suite"
 done
 
-reset_demo
-local_config '<?php return ["debug" => true];'
-run_suite "smoke" bash "$APP/tests/smoke.sh"
-clear_local_config
+if [ -z "$FILTER" ] || [[ "smoke" == *"$FILTER"* ]]; then
+    reset_demo
+    local_config '<?php return ["debug" => true];'
+    run_suite "smoke" bash "$APP/tests/smoke.sh"
+    clear_local_config
+fi
 
 echo
 echo "=== Summary"

@@ -17,6 +17,8 @@ if (config('debug')) {
 }
 
 require __DIR__ . '/helpers.php';
+require __DIR__ . '/ops.php';
+install_error_handlers();
 require __DIR__ . '/i18n.php';
 require __DIR__ . '/notify.php';
 require __DIR__ . '/auth.php';
@@ -53,6 +55,7 @@ require __DIR__ . '/ai.php';
 require __DIR__ . '/content.php';
 require __DIR__ . '/plans.php';
 require __DIR__ . '/partners.php';
+require __DIR__ . '/channels.php';
 
 function config(string $key, $default = null)
 {

@@ -14,5 +14,8 @@ if (PHP_SAPI !== 'cli') {
 
 require __DIR__ . '/../includes/bootstrap.php';
 
-[$sent, $failed] = send_queued_messages(200);
-echo date('Y-m-d H:i:s') . " sent $sent, failed $failed (driver: " . config('messaging.driver') . ")\n";
+run_cron_job('send_messages', function (): string {
+    [$sent, $failed] = send_queued_messages(200);
+    echo date('Y-m-d H:i:s') . " sent $sent, failed $failed (driver: " . config('messaging.driver') . ")\n";
+    return "sent $sent, failed $failed";
+});

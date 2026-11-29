@@ -7,6 +7,12 @@
  * Environment variables (AGRIPLEX_DB_HOST etc.) also override these defaults.
  */
 
+// Where uploads and private files live. Override to keep them elsewhere (the
+// test runner uses separate folders so it never touches real data).
+$storage = rtrim(getenv('AGRIPLEX_STORAGE_DIR') ?: __DIR__ . '/../storage', '/\\');
+$uploadDir = getenv('AGRIPLEX_UPLOAD_DIR') ?: __DIR__ . '/../public/uploads/listings';
+$uploadUrl = getenv('AGRIPLEX_UPLOAD_URL') ?: '/uploads/listings';
+
 $config = [
     'app_name'  => 'Agriplex',
     'base_url'  => '',            // e.g. '/agriplex/public' when served from an XAMPP subfolder
@@ -37,8 +43,8 @@ $config = [
     ],
 
     'uploads' => [
-        'listing_dir'  => __DIR__ . '/../public/uploads/listings',
-        'listing_url'  => '/uploads/listings',
+        'listing_dir'  => $uploadDir,
+        'listing_url'  => $uploadUrl,
         'max_bytes'    => 5 * 1024 * 1024,
         'allowed_mime' => ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'],
     ],
@@ -82,7 +88,7 @@ $config = [
     // Transport marketplace: Agriplex adds this margin to the accepted bid.
     'transport' => [
         'margin_percent' => 10.0,
-        'photo_dir'      => __DIR__ . '/../storage/deliveries', // private proof-of-delivery photos
+        'photo_dir'      => $storage . '/deliveries', // private proof-of-delivery photos
     ],
 
     // AI photo checks (Python service in ai/server.py).
@@ -108,12 +114,14 @@ $config = [
     // action is refused (or, for SMS, the alert is shown in the app only).
     'limits' => [
         'register' => ['ip' => [5, 60], 'global' => [500, 60]],     // new accounts
+        'reset'    => ['ip' => [10, 60]],                           // password reset codes requested
         'offer'    => ['user' => [30, 60]],                         // new offers and counter-offers
         'listing'  => ['user' => [20, 1440]],                       // new listings
         'message'  => ['user' => [60, 60]],                         // dispute messages and transport bids
         'ai'       => ['user' => [20, 60], 'ip' => [40, 60], 'global' => [2000, 1440]], // AI photo checks (Claude credits)
         'sms'      => ['user' => [20, 1440], 'global' => [5000, 1440]], // SMS/WhatsApp alerts (cost money)
         'post'     => ['user' => [300, 60]],                        // any form sent by a logged-in user
+        'channel'  => ['ip' => [30, 60]],                           // USSD screens and SMS keywords, per phone number
     ],
 
     // Signed-in sessions end after this much inactivity, and in any case after
@@ -125,12 +133,29 @@ $config = [
         'admin_max_hours'    => 12,
     ],
 
+    // Monitoring: public/health.php shows each check when called with
+    // ?key=<health_key>; errors are posted to alert_webhook (a Slack/Teams
+    // incoming webhook URL), at most once every 10 minutes.
+    'monitoring' => [
+        'health_key'    => getenv('AGRIPLEX_HEALTH_KEY') ?: '',
+        'alert_webhook' => getenv('AGRIPLEX_ALERT_WEBHOOK') ?: '',
+    ],
+
+    // USSD menu for feature phones (public/ussd.php). The USSD gateway calls
+    // /ussd.php?key=<secret>; leave empty to switch the menu off.
+    'ussd' => [
+        'secret' => getenv('AGRIPLEX_USSD_SECRET') ?: '',
+        'code'   => getenv('AGRIPLEX_USSD_CODE') ?: '',   // shown to users, e.g. *384*123#
+    ],
+
     // SMS / WhatsApp notifications. 'log' writes to storage/logs/messages.log.
     // Queued messages are sent by cron/send_messages.php.
     'messaging' => [
         'enabled' => true,
         'driver'  => getenv('AGRIPLEX_MESSAGING_DRIVER') ?: 'log',
-        'log_dir' => __DIR__ . '/../storage/logs',
+        'log_dir' => $storage . '/logs',
+        'log_keep_days'     => 14, // message log files (log driver) are deleted after this
+        'keep_message_days' => 30, // text and full numbers of sent messages are removed after this
         'twilio'  => [
             'account_sid'   => getenv('AGRIPLEX_TWILIO_SID') ?: '',
             'auth_token'    => getenv('AGRIPLEX_TWILIO_TOKEN') ?: '',
@@ -141,13 +166,13 @@ $config = [
 
     'storage' => [
         // Private files (dispute evidence). Kept outside public/ and served with access checks.
-        'dispute_dir' => __DIR__ . '/../storage/disputes',
+        'dispute_dir' => $storage . '/disputes',
         // Crop doctor photos, kept only until the AI check has run.
-        'doctor_dir'  => __DIR__ . '/../storage/doctor',
+        'doctor_dir'  => $storage . '/doctor',
     ],
 ];
 
-$local = __DIR__ . '/config.local.php';
+$local = getenv('AGRIPLEX_CONFIG_LOCAL') ?: __DIR__ . '/config.local.php';
 if (is_file($local)) {
     $config = array_replace_recursive($config, require $local);
 }

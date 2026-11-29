@@ -57,6 +57,12 @@
         }
     });
 
+    // Offline support: save public pages so they open without a connection (see sw.js).
+    var swScript = document.querySelector('script[data-sw]');
+    if (swScript && 'serviceWorker' in navigator && window.isSecureContext) {
+        navigator.serviceWorker.register(swScript.getAttribute('data-sw')).catch(function () {});
+    }
+
     var panel = document.querySelector('.filter-panel[data-collapse-mobile="1"]');
     if (panel && window.matchMedia('(max-width: 640px)').matches) {
         panel.removeAttribute('open');

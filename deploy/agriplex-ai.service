@@ -1,0 +1,21 @@
+# AI photo service (python ai/server.py). Copy to /etc/systemd/system/, then:
+#   systemctl daemon-reload && systemctl enable --now agriplex-ai
+[Unit]
+Description=Agriplex AI photo service
+After=network.target
+
+[Service]
+User=agriplex
+WorkingDirectory=/var/www/agriplex
+EnvironmentFile=/etc/agriplex/agriplex.env
+# Optional, for Claude vision: put ANTHROPIC_API_KEY=... in agriplex.env
+ExecStart=/var/www/agriplex/.venv/bin/python ai/server.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

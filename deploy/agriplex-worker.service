@@ -1,0 +1,17 @@
+# Worker that sends queued photos to the AI service (cron/ai_worker.php --loop).
+# Copy to /etc/systemd/system/, then:
+#   systemctl daemon-reload && systemctl enable --now agriplex-worker
+[Unit]
+Description=Agriplex AI queue worker
+After=network.target mariadb.service agriplex-ai.service
+
+[Service]
+User=agriplex
+WorkingDirectory=/var/www/agriplex
+EnvironmentFile=/etc/agriplex/agriplex.env
+ExecStart=/usr/bin/php cron/ai_worker.php --loop
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

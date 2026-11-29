@@ -508,7 +508,7 @@ function fail_payout(int $payoutId, array $admin, string $note): ?string
         return 'Say why the payout failed.';
     }
     // A failed payout must be approved again before it is retried.
-    $s = db()->prepare("UPDATE payouts SET status = 'failed', note = CONCAT_WS(' | ', note, ?), completed_by = ?, approved_by = NULL, approved_at = NULL
+    $s = db()->prepare("UPDATE payouts SET status = 'failed', note = CONCAT_WS(' | ', note, ?), completed_by = ?, approved_by = NULL, approved_at = NULL, batch_id = NULL
                         WHERE id = ? AND status = 'pending'");
     $s->execute([mb_substr($note, 0, 200), $admin['id'], $payoutId]);
     if (!$s->rowCount()) {
@@ -516,6 +516,195 @@ function fail_payout(int $payoutId, array $admin, string $note): ?string
     }
     log_admin_action($admin, 'payout.mark_failed', 'payout', $payoutId, $note);
     return null;
+}
+
+// ---------------------------------------------------------------------------
+// Payout batches
+// ---------------------------------------------------------------------------
+// Sending payouts one at a time does not scale. Approved payouts can instead be
+// grouped by method into a batch, downloaded as a CSV for the mobile-money
+// bulk payment portal or the bank, and then confirmed together: either with a
+// results file from the portal, or all at once with the batch reference.
+// Two-admin rule: whoever creates and confirms a batch must not have approved
+// any payout in it.
+
+/** Approve several payouts with one authenticator check. Returns [error|null, approved count]. */
+function approve_payouts(array $ids, array $admin, string $code): array
+{
+    if ($err = require_fresh_mfa($admin, $code)) {
+        return [$err, 0];
+    }
+    $n = 0;
+    foreach (array_unique(array_map('intval', $ids)) as $id) {
+        if ($id > 0 && approve_payout($id, $admin, '') === null) {
+            $n++;
+        }
+    }
+    return [$n ? null : 'None of the selected payouts were waiting for approval.', $n];
+}
+
+/** Payouts ready to go into a batch for this admin, grouped by method: [method => [count, total]]. */
+function batchable_payouts(array $admin): array
+{
+    $sql = "SELECT method, COUNT(*) AS n, SUM(amount) AS total FROM payouts
+            WHERE status = 'pending' AND batch_id IS NULL AND method IS NOT NULL"
+        . (payouts_need_two_admins() ? ' AND approved_by IS NOT NULL AND approved_by <> ?' : '') . ' GROUP BY method';
+    $s = db()->prepare($sql);
+    $s->execute(payouts_need_two_admins() ? [$admin['id']] : []);
+    $out = [];
+    foreach ($s->fetchAll() as $r) {
+        $out[$r['method']] = [(int) $r['n'], (string) $r['total']];
+    }
+    return $out;
+}
+
+/** Put every ready payout for one method into a new batch. Returns [error|null, batch id|null]. */
+function create_payout_batch(string $method, array $admin, string $code): array
+{
+    if ($admin['role'] !== 'admin' || !isset(PAYOUT_METHODS[$method])) {
+        return ['Choose a payout method.', null];
+    }
+    if ($err = require_fresh_mfa($admin, $code)) {
+        return [$err, null];
+    }
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('INSERT INTO payout_batches (method, created_by) VALUES (?, ?)')->execute([$method, $admin['id']]);
+        $batchId = (int) $pdo->lastInsertId();
+        $u = $pdo->prepare(
+            "UPDATE payouts SET batch_id = ? WHERE status = 'pending' AND batch_id IS NULL AND method = ?"
+            . (payouts_need_two_admins() ? ' AND approved_by IS NOT NULL AND approved_by <> ?' : '')
+        );
+        $u->execute(array_merge([$batchId, $method], payouts_need_two_admins() ? [$admin['id']] : []));
+        if (!$u->rowCount()) {
+            $pdo->rollBack();
+            return ['There are no approved payouts for ' . PAYOUT_METHODS[$method] . ' that you can send.', null];
+        }
+        $pdo->prepare('UPDATE payout_batches b SET payout_count = (SELECT COUNT(*) FROM payouts WHERE batch_id = b.id),
+                         total_amount = (SELECT SUM(amount) FROM payouts WHERE batch_id = b.id) WHERE id = ?')->execute([$batchId]);
+        log_admin_action($admin, 'payout.batch_create', 'payout_batch', $batchId, PAYOUT_METHODS[$method] . ', ' . $u->rowCount() . ' payouts');
+        $pdo->commit();
+        return [null, $batchId];
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+function find_payout_batch(int $id): ?array
+{
+    $s = db()->prepare('SELECT b.*, u.name AS created_by_name FROM payout_batches b JOIN users u ON u.id = b.created_by WHERE b.id = ?');
+    $s->execute([$id]);
+    return $s->fetch() ?: null;
+}
+
+function payout_batch_rows(int $batchId): array
+{
+    $s = db()->prepare('SELECT p.*, u.name AS recipient_name, u.payout_name FROM payouts p JOIN users u ON u.id = p.recipient_id WHERE p.batch_id = ? ORDER BY p.id');
+    $s->execute([$batchId]);
+    return $s->fetchAll();
+}
+
+/** Reference that identifies one payout in bulk files: AGP<payout id>. */
+function payout_ref(int $payoutId): string
+{
+    return 'AGP' . $payoutId;
+}
+
+/** Spreadsheet-safe CSV cell (a leading = + - @ would be run as a formula). */
+function csv_cell(string $v): string
+{
+    if ($v !== '' && strpbrk($v[0], "=+-@\t\r") !== false) {
+        $v = "'" . $v;
+    }
+    return '"' . str_replace('"', '""', $v) . '"';
+}
+
+/**
+ * CSV for the bulk payment portal or bank: Reference, Name, Account (mobile
+ * number or bank details), Amount, Currency. Only payouts still pending.
+ */
+function payout_batch_csv(int $batchId): string
+{
+    $lines = ['Reference,Name,Account,Amount,Currency'];
+    foreach (payout_batch_rows($batchId) as $p) {
+        if ($p['status'] !== 'pending') {
+            continue;
+        }
+        preg_match('/\b07\d{8}\b/', (string) $p['destination'], $m);
+        $account = $p['method'] === 'bank' ? preg_replace('/^Bank transfer\s*/', '', (string) $p['destination']) : ($m[0] ?? (string) $p['destination']);
+        $lines[] = implode(',', [csv_cell(payout_ref((int) $p['id'])), csv_cell((string) ($p['payout_name'] ?: $p['recipient_name'])),
+            csv_cell((string) $account), money_sum($p['amount']), csv_cell((string) $p['currency'])]);
+    }
+    return implode("\r\n", $lines) . "\r\n";
+}
+
+/**
+ * Confirm a batch from the portal's results: a CSV with columns Reference,
+ * Status (paid/sent/success or failed) and Transaction ID (and an optional
+ * Note). Lines for other batches or unknown references are skipped.
+ * Returns [error|null, sent, failed, skipped].
+ */
+function apply_payout_results(int $batchId, array $admin, string $csv, string $code): array
+{
+    if ($err = require_fresh_mfa($admin, $code)) {
+        return [$err, 0, 0, 0];
+    }
+    $sent = $failed = $skipped = 0;
+    $rows = array_map('str_getcsv', preg_split('/\r\n|\n|\r/', trim($csv)) ?: []);
+    foreach ($rows as $i => $r) {
+        $ref = strtoupper(trim((string) ($r[0] ?? '')));
+        if ($i === 0 && !preg_match('/^AGP\d+$/', $ref)) {
+            continue; // header line
+        }
+        $status = strtolower(trim((string) ($r[1] ?? '')));
+        $txn = trim((string) ($r[2] ?? ''));
+        $note = trim((string) ($r[3] ?? ''));
+        $p = db()->prepare("SELECT id FROM payouts WHERE id = ? AND batch_id = ? AND status = 'pending'");
+        $p->execute([(int) substr($ref, 3), $batchId]);
+        $id = $p->fetchColumn();
+        if (!preg_match('/^AGP\d+$/', $ref) || !$id) {
+            $skipped++;
+        } elseif (in_array($status, ['paid', 'sent', 'success', 'successful', 'completed'], true)) {
+            complete_payout((int) $id, $admin, $txn !== '' ? $txn : 'batch ' . $batchId, 'Batch #' . $batchId) === null ? $sent++ : $skipped++;
+        } elseif (in_array($status, ['failed', 'fail', 'rejected', 'error'], true)) {
+            fail_payout((int) $id, $admin, $note !== '' ? $note : 'Failed in bulk payment (batch #' . $batchId . ')') === null ? $failed++ : $skipped++;
+        } else {
+            $skipped++;
+        }
+    }
+    close_payout_batch_if_done($batchId, $admin);
+    return [null, $sent, $failed, $skipped];
+}
+
+/** Mark every payout still pending in the batch as sent, with one reference. Returns [error|null, sent]. */
+function complete_payout_batch(int $batchId, array $admin, string $reference, string $code): array
+{
+    if (mb_strlen($reference) < 3) {
+        return ['Enter the bulk payment or bank batch reference.', 0];
+    }
+    if ($err = require_fresh_mfa($admin, $code)) {
+        return [$err, 0];
+    }
+    $sent = 0;
+    foreach (payout_batch_rows($batchId) as $p) {
+        if ($p['status'] === 'pending' && complete_payout((int) $p['id'], $admin, $reference . '/' . payout_ref((int) $p['id']), 'Batch #' . $batchId) === null) {
+            $sent++;
+        }
+    }
+    close_payout_batch_if_done($batchId, $admin);
+    return [$sent ? null : 'Nothing in this batch could be marked as sent.', $sent];
+}
+
+function close_payout_batch_if_done(int $batchId, array $admin): void
+{
+    $s = db()->prepare("SELECT COUNT(*) FROM payouts WHERE batch_id = ? AND status = 'pending'");
+    $s->execute([$batchId]);
+    if (!(int) $s->fetchColumn()) {
+        db()->prepare("UPDATE payout_batches SET status = 'completed', completed_at = NOW(), completed_by = ? WHERE id = ? AND status = 'exported'")
+            ->execute([$admin['id'], $batchId]);
+    }
 }
 
 /**

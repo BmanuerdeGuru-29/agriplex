@@ -19,6 +19,7 @@ $adminLinks = [
     'partners.php' => 'Partners',
     'referrals.php' => 'Referrals' . ($newReferrals ? " ($newReferrals)" : ''),
     'payouts.php'  => 'Payouts' . ($pendingPayouts ? " ($pendingPayouts)" : ''),
+    'payout_batches.php' => 'Payout batches',
     'audit.php'    => 'Audit log',
     '2fa.php'      => 'Two-factor',
 ];

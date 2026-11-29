@@ -70,7 +70,7 @@ check "delivered moves order to delivered with window" "$(SQL "SELECT CONCAT(j.s
 EV=$(SQL "SELECT id FROM delivery_events WHERE job_id=$J AND photo_path IS NOT NULL")
 check "POD photo visible to buyer" "$(curl -s -b "$D/buyer" -o /dev/null -w '%{http_code} %{content_type}' "$B/delivery_photo.php?e=$EV")" "200 image/webp"
 check "POD photo hidden from other transporter" "$(curl -s -b "$D/t2" -o /dev/null -w '%{http_code}' "$B/delivery_photo.php?e=$EV")" "404"
-check "POD stored outside web root" "$(ls storage/deliveries | grep -c webp)" "1"
+check "POD stored outside web root" "$(ls "$STORE/deliveries" | grep -c webp)" "1"
 
 echo "== 5. Confirmation pays seller and transporter"
 post buyer "/order.php?id=$O" "action=confirm" >/dev/null
