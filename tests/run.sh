@@ -45,7 +45,8 @@ reset_demo() {
 
 # The app under test, with the test settings exported by lib.sh.
 mkdir -p "$STORE/sessions"
-"$PHP" -d session.save_path="$STORE/sessions" -S "127.0.0.1:$TEST_PORT" -t "$APP/public" >/dev/null 2>&1 &
+# No opcode cache: tests rewrite the settings file several times a second.
+"$PHP" -d session.save_path="$STORE/sessions" -d opcache.enable=0 -d opcache.enable_cli=0 -S "127.0.0.1:$TEST_PORT" -t "$APP/public" >/dev/null 2>&1 &
 APP_PID=$!
 AGRIPLEX_FAKE_PAYNOW_LOG="$FAKE_PAYNOW_LOG" "$PHP" -S 127.0.0.1:8001 "$APP/tests/fakepaynow/router.php" >/dev/null 2>&1 &
 FAKE_PID=$!

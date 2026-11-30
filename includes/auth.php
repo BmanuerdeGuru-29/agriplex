@@ -32,9 +32,10 @@ function current_user(): ?array
             $stmt = db()->prepare('SELECT * FROM users WHERE id = ?');
             $stmt->execute([$_SESSION['user_id']]);
             $row = $stmt->fetch();
-            // A password change (e.g. a reset after a lost phone) ends older sessions.
+            // A password change (e.g. a reset after a lost phone) ends every session
+            // that started before it: each session remembers the change it began with.
             $stale = $row && $row['password_changed_at'] !== null
-                && strtotime($row['password_changed_at']) > (int) ($_SESSION['login_at'] ?? 0);
+                && ($_SESSION['pw_changed_at'] ?? null) !== $row['password_changed_at'];
             if ($row && $row['status'] === 'active' && !$stale) {
                 $user = $row;
             } else {
@@ -157,6 +158,7 @@ function complete_login(array $user, string $identifier): void
     $_SESSION['user_id'] = (int) $user['id'];
     $_SESSION['role'] = $user['role'];
     $_SESSION['login_at'] = $_SESSION['last_seen'] = time();
+    $_SESSION['pw_changed_at'] = $user['password_changed_at'] ?? null;
     unset($_SESSION['acting_agent_id'], $_SESSION['agent_session_id']);
     if (empty($_SESSION['lang']) || $user['language'] !== 'en') {
         $_SESSION['lang'] = $user['language'];
