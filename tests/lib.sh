@@ -46,7 +46,9 @@ PASSES=0
 FAILS=0
 cd "$APP" || exit 1
 
-SQL() { "$MYSQL" -h "$DB_HOST" -u "$DB_USER" ${DB_PASS:+-p"$DB_PASS"} --default-character-set=utf8mb4 "$DB_NAME" -N -e "$1"; }
+# Same clock as the app (see db() in includes/bootstrap.php), whatever time zone the server runs in.
+TZ_OFFSET="$("$PHP" -r 'date_default_timezone_set((require "config/config.php")["timezone"]); echo date("P");' 2>/dev/null)"
+SQL() { "$MYSQL" -h "$DB_HOST" -u "$DB_USER" ${DB_PASS:+-p"$DB_PASS"} --default-character-set=utf8mb4 "$DB_NAME" -N -e "SET time_zone = '${TZ_OFFSET:-+02:00}'; $1"; }
 
 # CSRF token from a page (cookie jar $1, path $2).
 tok() { curl -s -b "$D/$1" -c "$D/$1" "$B$2" | grep -o 'name="_csrf" value="[a-f0-9]*"' | head -1 | sed 's/.*value="//;s/"//'; }

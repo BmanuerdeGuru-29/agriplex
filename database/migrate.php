@@ -30,6 +30,9 @@ try {
     fwrite(STDERR, "Run database/install.php first if the database does not exist.\n");
     exit(1);
 }
+// Same clock as the app: NOW() in SQL uses the configured time zone.
+date_default_timezone_set($config['timezone'] ?? 'Africa/Harare');
+$pdo->exec("SET time_zone = '" . date('P') . "'");
 
 require __DIR__ . '/migrations_lib.php';
 

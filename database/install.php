@@ -39,6 +39,9 @@ try {
     fwrite(STDERR, "Could not connect to MySQL: {$e->getMessage()}\n");
     exit(1);
 }
+// Same clock as the app: NOW() in SQL uses the configured time zone.
+date_default_timezone_set($config['timezone'] ?? 'Africa/Harare');
+$pdo->exec("SET time_zone = '" . date('P') . "'");
 
 $name = str_replace('`', '', $db['name']);
 $pdo->exec("CREATE DATABASE IF NOT EXISTS `$name` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");

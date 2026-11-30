@@ -84,6 +84,9 @@ function db(): PDO
                 PDO::ATTR_EMULATE_PREPARES   => false,
             ]
         );
+        // Make NOW() in SQL agree with PHP's clock (config 'timezone'), whatever
+        // time zone the database server itself runs in (often UTC).
+        $pdo->exec("SET time_zone = '" . date('P') . "'");
     }
     return $pdo;
 }
